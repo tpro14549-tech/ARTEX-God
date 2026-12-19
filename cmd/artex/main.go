@@ -7,12 +7,15 @@ import (
 	"context"
 	"flag"
 	"fmt"
+	"io"
 	"log"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"syscall"
 	"time"
 
@@ -26,6 +29,11 @@ import (
 // -ldflags "-X main.version=<tag>". Defaults to "dev" for local builds.
 var version = "dev"
 
+// exitStartup is returned for configuration/database/listen failures that a
+// restart cannot fix. The start scripts treat it as fatal instead of looping
+// forever with backoff, so a fresh device shows the real error once.
+const exitStartup = 78
+
 const banner = `
     _    ____ _____ _______  __
    / \  |  _ \_   _| ____\ \/ /
@@ -38,8 +46,64 @@ const banner = `
 func printBanner(addr string) {
 	fmt.Print(banner)
 	fmt.Println("  Autonomous AI Penetration Testing System")
-	fmt.Printf("  Version %s  ·  %s/%s  ·  %s  ·  Listen %s\n\n",
+	fmt.Printf("  Version %s  ·  %s/%s  ·  %s  ·  Listen %s\n",
 		version, runtime.GOOS, runtime.GOARCH, runtime.Version(), addr)
+	for _, u := range webURLs(addr) {
+		fmt.Printf("  Web UI: %s\n", u)
+	}
+	fmt.Println()
+}
+
+// webURLs returns the URLs a browser can use to reach the UI. The plain
+// localhost URL comes first on purpose: VS Code (Remote-SSH / Dev Containers)
+// auto-forwards a port when it sees http://localhost:<port> in terminal output.
+// In GitHub Codespaces the browser's localhost is not the container, so the
+// forwarded subdomain is printed too.
+func webURLs(addr string) []string {
+	host, port, err := net.SplitHostPort(addr)
+	if err != nil {
+		return nil
+	}
+	if host == "" || host == "0.0.0.0" || host == "::" {
+		host = "localhost"
+	}
+	urls := []string{"http://" + net.JoinHostPort(host, port)}
+	if name, domain := os.Getenv("CODESPACE_NAME"), os.Getenv("GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN"); name != "" && domain != "" {
+		urls = append(urls, fmt.Sprintf("https://%s-%s.%s", name, port, domain))
+	}
+	return urls
+}
+
+// listen binds addr, retrying briefly so a just-stopped instance or a VS Code
+// port forwarder has time to release the socket before we give up.
+func listen(addr string) (net.Listener, error) {
+	var err error
+	for i := 0; i < 40; i++ {
+		var ln net.Listener
+		if ln, err = net.Listen("tcp", addr); err == nil {
+			return ln, nil
+		}
+		time.Sleep(250 * time.Millisecond)
+	}
+	return nil, err
+}
+
+// alreadyServing reports whether another ARTEX instance answers /api/health on
+// addr. Running `npm run start` twice used to leave the second process looping
+// forever on "address already in use"; now it can exit cleanly with a hint.
+func alreadyServing(addr string) bool {
+	_, port, err := net.SplitHostPort(addr)
+	if err != nil {
+		return false
+	}
+	c := http.Client{Timeout: 800 * time.Millisecond}
+	resp, err := c.Get("http://" + net.JoinHostPort("127.0.0.1", port) + "/api/health")
+	if err != nil {
+		return false
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
+	return resp.StatusCode == http.StatusOK && strings.Contains(string(body), `"service":"artex"`)
 }
 
 // main only maps run's result onto the process exit code. The exit code is part
@@ -97,7 +161,8 @@ func run() int {
 
 	mgr, err := server.NewManager(*dataDir, *proxy)
 	if err != nil {
-		log.Fatalf("open stores: %v", err)
+		log.Printf("[artex] startup failed: %v", err)
+		return exitStartup
 	}
 	defer mgr.Close()
 
@@ -119,9 +184,23 @@ func run() int {
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 
+	// Bind before announcing "listening" so the log never lies when the port
+	// is already taken. Retry briefly to ride out a restarting instance or a
+	// port forwarder releasing the socket.
+	ln, err := listen(*addr)
+	if err != nil {
+		if alreadyServing(*addr) {
+			log.Printf("[artex] another ARTEX instance is already serving on %s — open %s", *addr, strings.Join(webURLs(*addr), " or "))
+			return 0
+		}
+		_, port, _ := net.SplitHostPort(*addr)
+		log.Printf("[artex] serve: cannot listen on %s: %v (is another process using port %s? check `ss -ltnp | grep :%s`)", *addr, err, port, port)
+		return exitStartup
+	}
+	ui := strings.Join(webURLs(*addr), ", ")
 	go func() {
-		log.Printf("ARTEX %s backend listening on %s (data=%s, workers=%d)", version, *addr, *dataDir, mgr.Workers())
-		if err := httpSrv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+		log.Printf("ARTEX %s backend listening on %s (web UI %s, data=%s, workers=%d)", version, *addr, ui, *dataDir, mgr.Workers())
+		if err := httpSrv.Serve(ln); err != nil && err != http.ErrServerClosed {
 			log.Fatalf("serve: %v", err)
 		}
 	}()

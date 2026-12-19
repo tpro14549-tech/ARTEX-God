@@ -1,29 +1,40 @@
 #!/bin/sh
-# ARTEX 守护启动脚本（Linux / macOS）
+# ARTEX supervisor start script (Linux / macOS).
 #
-# 用法：
-#   ./start.sh                       前台运行（Ctrl-C 停止）
-#   nohup ./start.sh >artex.log 2>&1 &   后台常驻
-#   ./start.sh -addr :9000           额外参数原样透传给 artex
+# Usage:
+#   ./start.sh                          foreground (Ctrl-C to stop)
+#   nohup ./start.sh >artex.log 2>&1 &  background
+#   ./start.sh -addr :9000              extra args are passed through to artex
 #
-# 它只做一件事：把 artex 跑起来，进程退出后按退出码决定要不要再拉起。
+# The script only runs artex and decides whether to relaunch it based on the
+# exit code. Downloads, checksum verification, and binary swaps stay in Go
+# (selfupdate package) so the shell script stays simple:
 #
-#   0      用户正常停止        → 退出循环
-#   75     程序请求重启        → 立刻重跑（页面点了"一键更新"或"回滚"）
-#   其他   崩溃                → 退避后重跑（1→2→4…最多 60 秒）
-#
-# 刻意不在这里做下载、SHA256 校验或换装：那些逻辑在 sh 和 bat 上要写两套，
-# 而它们恰恰是最不能出错的一环——一旦换上跑不起来的二进制，本脚本会忠实地
-# 反复拉起它，用户只能上机器手工救。所以校验/换装全部留在 Go 里（selfupdate 包），
-# 由 artex 自己在启动时完成，脚本保持傻瓜化。
+#   0       normal stop          -> stop loop
+#   75      restart requested    -> relaunch immediately (one-click update/rollback)
+#   78      startup/config error -> print error and exit (do not loop)
+#   other   crash                -> backoff and relaunch (1..60s)
 set -u
 
 cd "$(dirname "$0")" || exit 1
 
 BIN=./artex
-[ -x "$BIN" ] || { echo "[artex] executable not found: $BIN" >&2; exit 1; }
+[ -x "$BIN" ] || {
+	echo "[artex] executable not found: $BIN — run 'npm run build' first." >&2
+	exit 1
+}
+
+# Fail fast with actionable instructions on a fresh machine instead of letting
+# the Go binary crash and the watchdog restart it forever.
+if [ -z "${ARTEX_PG_DSN:-}" ] && [ -z "${ARTEX_CONFIG:-}" ] && [ ! -f config.json ]; then
+	echo "[artex] database config not found (no config.json and ARTEX_PG_DSN is unset)." >&2
+	echo "  Create one:  cp config.example.json config.json   # then edit the database section" >&2
+	echo "  Or set:      export ARTEX_PG_DSN='postgres://user:pass@127.0.0.1:5432/artex?sslmode=disable'" >&2
+	exit 1
+fi
 
 RESTART_CODE=75
+STARTUP_ERROR_CODE=78
 MAX_DELAY=60
 
 child=0
@@ -71,6 +82,10 @@ while :; do
 			# 更新/回滚已就绪：重跑后 artex 会在启动时完成换装（见 selfupdate.Bootstrap）。
 			echo "[artex] restart requested (applying new version)..."
 			delay=1
+			;;
+		"$STARTUP_ERROR_CODE")
+			echo "[artex] startup failed (database/config/port). Fix the error above, then run 'npm run start' again." >&2
+			exit 1
 			;;
 		*)
 			echo "[artex] exited unexpectedly (code=$code), restarting in ${delay}s" >&2

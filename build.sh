@@ -120,7 +120,10 @@ if [ "${ARTEX_SKIP_FRONTEND:-0}" = "1" ]; then
   [ -d server/webui/dist ] || die "ARTEX_SKIP_FRONTEND=1 but server/webui/dist does not exist"
 else
   command -v npm >/dev/null 2>&1 || die "npm not found (Node.js/npm is required for static frontend build)"
-  command -v rsync >/dev/null 2>&1 || die "rsync not found"
+  command -v node >/dev/null 2>&1 || die "node not found (Node.js >= 20.9 is required for the frontend build)"
+  node_major="$(node -p 'process.versions.node.split(".")[0]' 2>/dev/null || echo 0)"
+  [ "${node_major:-0}" -ge 20 ] 2>/dev/null || die "Node.js >= 20.9 is required to build the frontend (found: $(node --version 2>/dev/null || echo 'unknown'))"
+  command -v rsync >/dev/null 2>&1 || die "rsync not found (install rsync, or use ARTEX_SKIP_FRONTEND=1 if server/webui/dist already exists)"
   info "Building frontend static assets"
   if [ "${ARTEX_FORCE_NPM_CI:-0}" = "1" ] || { [ "${ARTEX_SKIP_NPM_CI:-0}" != "1" ] && [ ! -d web/node_modules ]; }; then
     (cd web && npm ci)
@@ -275,3 +278,5 @@ if [ "$ARTEX_PACKAGE" = "1" ]; then
   write_checksums
   info "Release archives generated in: $ARTEX_PACKAGE_DIR"
 fi
+
+info "Start with: npm run start   (Web UI: http://localhost:8787)"

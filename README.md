@@ -80,11 +80,23 @@ Sync assets directly from [ScopeSentry](https://github.com/Autumn-27/ScopeSentry
 
 ## Quick Start (Build, Configure & Run)
 
+### TL;DR (fresh device / fresh clone)
+
+```bash
+cp config.example.json config.json    # edit the PostgreSQL settings (or use ARTEX_PG_DSN)
+npm run build && npm run start
+```
+
+Then open **http://localhost:8787** (first visit redirects to `/setup`).
+
+`npm run build` runs `npm ci` in `web/` automatically when dependencies are missing, exports the Next.js static UI, embeds it into the Go binary (`-tags embedui`), and updates `./artex`. `npm run start` launches `./artex` under the restart supervisor.
+
 ### Prerequisites
 
-- **Go** `>= 1.26`
-- **Node.js & npm** (for building the embedded Next.js frontend; optional if running backend-only or dev mode)
-- **PostgreSQL** `>= 14` (running and accessible, with a database created e.g. `artex`)
+- **Go** `>= 1.26` (`go.mod` requires 1.26.3)
+- **Node.js** `>= 20.9` + **npm** (for building the embedded Next.js frontend; optional for backend-only / dev mode)
+- **PostgreSQL** `>= 14` (running and accessible; create an empty database, e.g. `artex` — the schema is applied automatically on startup)
+- **`bash` + `rsync`** on Linux/macOS (for `build.sh` / `start.sh`). On Windows use **WSL / Git Bash**, or the native `install.bat` / `start.bat` scripts.
 - **LLM API Key** (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, or any OpenAI/Anthropic-compatible endpoint configured in the UI)
 
 ---
@@ -110,7 +122,8 @@ Edit `config.json`:
   }
 }
 ```
-> Alternatively, skip `config.json` and export `ARTEX_PG_DSN="postgres://artex:yourpass@127.0.0.1:5432/artex?sslmode=disable"`.
+> Alternatively, skip `config.json` and export `ARTEX_PG_DSN="postgres://artex:yourpass@127.0.0.1:5432/artex?sslmode=disable"` (env var wins over the file).
+> `config.json` is gitignored; on a new machine you only need to create it once. `./jwt.key` and `./data/` are generated automatically on first start.
 
 ---
 
@@ -123,12 +136,16 @@ npm run build   # builds frontend static assets + updates ./artex
 npm run start   # starts ./artex (with restart watchdog)
 ```
 
+That is the standard flow on every device: **`npm run build && npm run start`**. If the database/config is missing, `npm run start` prints an actionable message and exits instead of restart-looping; fix it and run `npm run start` again.
+
 > **Already built `server/webui/dist` (or `web/out`)?** Skip the frontend build and rebuild only `./artex`:
 > ```bash
 > ARTEX_SKIP_FRONTEND=1 npm run build && npm run start
 > ```
 >
-> **Interactive guided setup:** `./install.sh` · **Background mode:** `nohup npm run start >artex.log 2>&1 &` · **Custom ports:** `./start.sh -addr :8787 -proxy 127.0.0.1:8788`
+> **Interactive guided setup:** `./install.sh` · **Background mode:** `nohup npm run start >artex.log 2>&1 &` · **Custom ports:** `npm run start -- -addr :8787 -proxy 127.0.0.1:8788` (or `./start.sh -addr ...`)
+>
+> **Windows:** `npm run build` / `npm run start` invoke bash scripts, so run them from WSL or Git Bash — or use `install.bat` / `start.bat` natively.
 
 ---
 
@@ -136,6 +153,7 @@ npm run start   # starts ./artex (with restart watchdog)
 
 1. Open **`http://localhost:8787`** (first visit redirects to `/setup` to create the admin password for username `ARTEX`).
    - Do **not** open port `8788` in your browser — `127.0.0.1:8788` is the internal MITM recording proxy used by agents.
+   - **Remote container (GitHub Codespaces / Dev Containers / Remote-SSH)?** `localhost` in your browser is *your* machine, not the remote one — if the port isn't forwarded you'll get `ERR_CONNECTION_REFUSED`. The server now prints `http://localhost:8787` (plus the Codespaces forwarded URL when applicable); clicking the terminal link makes VS Code auto-forward it. You can also open the **Ports** panel, forward `8787`, and click **Open in Browser**. If VS Code could not bind local port `8787` (already in use on your machine), it shows a different local address such as `localhost:18787` — use **that** address, or free port `8787` locally. `.vscode/settings.json` in this repo pre-configures auto-forwarding for `8787`.
 2. Go to **LLM Config** in the UI to add your provider / API key / model (or export `ANTHROPIC_API_KEY` / `OPENAI_API_KEY` before starting).
 3. Go to **System Settings** to adjust worker concurrency (default: `3`), global proxy, or remote MCP servers (`http` Streamable HTTP or `sse` legacy SSE).
 
@@ -143,7 +161,7 @@ npm run start   # starts ./artex (with restart watchdog)
 
 ## Updating & Cross-Platform Builds
 
-> Upgrades replace only `./artex` while preserving `./data` (`jwt.key`, etc.), `./skills`, and PostgreSQL. **No manual DB migrations are needed** — `artex` runs `schema.sql` idempotently on every startup.
+> Upgrades replace only `./artex` while preserving `./jwt.key`, `./data/`, `./skills`, and PostgreSQL. **No manual DB migrations are needed** — `artex` runs `schema.sql` idempotently on every startup.
 
 - **Local update:** `./update.sh` (pulls latest commits, rebuilds frontend + `./artex`; restart `./start.sh` to apply).
 - **One-click UI update / rollback:** **System Settings** (`/system/settings`) → **Version & Updates** (requires launching via `./start.sh` so exit-code restarts swap `artex.new` / `artex.old`).
