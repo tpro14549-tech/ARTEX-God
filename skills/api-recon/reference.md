@@ -1,28 +1,28 @@
-# api-recon — 参考手册
+# api-recon — Reference Manual
 
-Grep 配方、`config.json` 模板与排障。所有 grep 针对 `js/` 目录执行。bundle 单行时可先 `js-beautify` 或 `sed 's/}/}\n/g'`，通常带上下文窗口的 raw grep 即可。
+Grep recipes, `config.json` templates, and troubleshooting. Run all greps against `js/`. For minified single-line bundles, run `js-beautify` or `sed 's/}/}\n/g'` if needed — contextual raw grep usually suffices.
 
-## 脚本说明
+## Script Notes
 
-`scripts/` 内所有文件均为**参考模板**，执行前必须按目标站点调整。典型改动点：
+All files in `scripts/` are **reference templates**; tailor them to the target before running:
 
-| 脚本 | 常见需调整项 |
+| Script | Typical Adjustments |
 |---|---|
-| `harvest_static.py` | endpoint 正则、webpack/Vite manifest 解析、微前端 publicPath、重试/并发 |
-| `runtime_harvest.js` | neutralize 字段名与成功值、stub 匹配规则与 body 结构、routes 来源、WS 录制、`waitUntil`/`routeTimeout`/`proxy` |
-| `preload.js` | `loginPathRe`、L1 stubs、`neutralize.fields`、`apiPattern`、是否启用 L3、`recordDetail`、`observe.*`、`neutralizeVueRouter` |
-| `spider_mpa.py` | `--exclude` 破坏性链接、cookie、depth/max、同域过滤 |
-| `extract_route_map.py` | `routeMap` / `routeLink` 正则、KEY 命名模式 |
-| `build_perm_tree.py` | `userRouteAuth` 解析、`ROOTS`/`PREFIX_PARENT` 层级启发式、stub 外层字段名 |
-| `config.json` | 以上全部站点专属参数的统一入口 |
+| `harvest_static.py` | Endpoint regex, webpack/Vite manifest parsing, micro-frontend `publicPath`, retries/concurrency |
+| `runtime_harvest.js` | `neutralize` field names & success values, stub matching & body shapes, routes source, WS capture, `waitUntil`/`routeTimeout`/`proxy` |
+| `preload.js` | `loginPathRe`, L1 stubs, `neutralize.fields`, `apiPattern`, L3 toggle, `recordDetail`, `observe.*`, `neutralizeVueRouter` |
+| `spider_mpa.py` | `--exclude` destructive links, cookies, depth/max, same-origin filter |
+| `extract_route_map.py` | `routeMap` / `routeLink` regex, KEY naming pattern |
+| `build_perm_tree.py` | `userRouteAuth` parsing, `ROOTS`/`PREFIX_PARENT` hierarchy heuristics, outer stub field names |
+| `config.json` | Single entry point for all site-specific settings above |
 
-调整后的文件建议放在任务工作目录（如 `recon/`），报告中注明相对参考脚本的具体改动。
+Put tailored scripts in the task working directory (e.g. `recon/`) and document changes in your report.
 
 ---
 
-## A. 逆向三道门
+## A. Reversing the Three Auth Gates
 
-### A1. 渲染门 — 「如何判断已登录？」
+### A1. Render Gate — "How does it check if logged in?"
 
 ```bash
 grep -rhoaE '.{0,40}(isLogin|isAuthenticated|loggedIn|hasLogin|requireAuth)\b.{0,80}' js | head
@@ -32,36 +32,36 @@ grep -rhoaE '(Cookies?|cookie)\.(get|load)\("[^"]+"\)' js | sort -u
 grep -rhoaE '\batob\(|JSON\.parse\(|jwt|decode' js | head
 ```
 
-找链路 `isLogin = f(getUser())` → `getUser = decode(storage.read(KEY))`，确定 **存储键**、**容器**（Cookie vs localStorage）、**编码**：
+Trace `isLogin = f(getUser())` → `getUser = decode(storage.read(KEY))` to identify **storage key**, **container** (Cookie vs localStorage), and **encoding**:
 
-| 编码 | config 伪造方式 |
+| Encoding | Config Forge Format |
 |---|---|
-| 明文字符串 / `"1"` / token | `"value": "anything-truthy"` |
+| Plain string / `"1"` / token | `"value": "anything-truthy"` |
 | `JSON.parse(x)` | `"value": "json:{\"id\":1,\"username\":\"admin\"}"` |
 | `JSON.parse(atob(x))` | `"value": "b64json:{\"id\":1,\"username\":\"admin\"}"` |
-| JWT | 无签名/`alg:none` JWT，或 bundle 内密钥签名 |
-| 加密（SM2/AES/RSA） | 找硬编码密钥；渲染门仅需可解码 blob 时可 forge；否则静态兜底 |
+| JWT | Unsigned/`alg:none` JWT, or bundle-embedded signing key |
+| Encrypted (SM2/AES/RSA) | Look for hardcoded key; forge if render gate only decodes blob; otherwise rely on static |
 
-→ 写入 `cookies` / `localStorage`。
+→ Write into `cookies` / `localStorage`.
 
-### A2. 拦截器门 — 「什么触发跳 /login？」
+### A2. Interceptor Gate — "What triggers redirect to /login?"
 
 ```bash
 grep -rhoaE '.{0,60}(interceptors\.response|axios|request\.use).{0,120}' js | head
 grep -rhoaE '.{0,40}(response_code|errcode|errno|\bcode\b|\bret\b|\bstatus\b)\s*[=!]==?\s*[\-0-9]{1,4}.{0,60}' js | head -20
-grep -rhoaE '.{0,40}(未登录|请重新登录|登录已过期|unauthorized|登录失效|授权|token.{0,10}invalid).{0,40}' js | head
+grep -rhoaE '.{0,40}(unauthorized|session.?expired|not.?logged|token.{0,10}invalid|未登录|登录已过期).{0,40}' js | head
 grep -rhoaE '.{0,30}(location\.href|router\.(push|replace)|navigate)\([^)]*login[^)]*\)' js | head
 ```
 
-确定：**字段名**、**成功值**（通常 `0` 或 `200`）、**触发跳转的失败值**。用 junk session 验证：
+Identify **field name**, **success value** (typically `0` or `200`), and **failure code causing redirect**. Verify with a junk session:
 
 ```bash
 curl -sk -X POST -H 'Cookie: <fakekey>=junk' https://target/api/<protected> -d '{}' -H 'Content-Type: application/json'
 ```
 
-→ 写入 `neutralize.fields` + `neutralize.success`。
+→ Write into `neutralize.fields` + `neutralize.success`.
 
-### A3. 内容门 — 「菜单/权限从哪来？」
+### A3. Content Gate — "Where do menus/permissions come from?"
 
 ```bash
 grep -rhoaE '"/api[^"]*(permission|perm|role|menu|acl|resource|nav)[^"]*"' js | sort -u
@@ -70,24 +70,23 @@ grep -rhoaE 'userRouteAuth|getResultTree|routeMap|routeLink|hasPermission|checkA
 grep -rhoaE '([A-Z_][A-Z0-9_]*):\{name:"[^"]*",link:"/[^"]+"\}' js | head
 ```
 
-**两层数据**（常见企业后台）：
+**Two-layer data** (common in enterprise admin panels):
 
-| API | 典型 payload | 消费方 |
+| API | Typical Payload | Consumer |
 |---|---|---|
-| `.../role_permissions` | `{ permissions: string[], role_type }` | 路由守卫、按钮级 ACL |
-| `.../permissions/all` | `tree[{ code, position, children }]` | 侧栏菜单渲染 |
-| bundle 内 `userRouteAuth` | `{ CODE: { url, name? } }` | code → 前端 path |
-| bundle 内 `routeMap` | `{ KEY: { name, link } }` | 别名解析（webpack `o.DASHBOARD`） |
+| `.../role_permissions` | `{ permissions: string[], role_type }` | Route guards, button ACLs |
+| `.../permissions/all` | `tree[{ code, position, children }]` | Sidebar menu rendering |
+| bundle `userRouteAuth` | `{ CODE: { url, name? } }` | code → frontend path |
+| bundle `routeMap` | `{ KEY: { name, link } }` | Alias resolution (e.g. webpack `o.DASHBOARD`) |
 
-读消费方代码确认：`getResultTree(tree, permissions)` 如何过滤、`v-if` / `hasAuth(code)` 检查哪个字段。
+Read the consumer code to confirm how `getResultTree(tree, permissions)` filters and what fields `v-if` / `hasAuth(code)` inspect.
 
-**手工 forge**（小站点）：构建 permissive payload → `stubs`。
-
-**完整权限树还原**（大站点，侧栏/子模块仍空白）：见 **I 节**。
+**Manual forge** (small sites): add permissive payloads to `stubs`.
+**Full permission tree restoration** (large sites): see **Section I**.
 
 ---
 
-## B. config.json 模板
+## B. config.json Template
 
 ```json
 {
@@ -150,18 +149,18 @@ grep -rhoaE '([A-Z_][A-Z0-9_]*):\{name:"[^"]*",link:"/[^"]+"\}' js | head
 }
 ```
 
-字段说明：
-- `runtimeMode`：`depth`（Puppeteer）、`coverage`（browser MCP）、`both`
-- `cookies[].value` 前缀：`b64json:` → base64(JSON)；`json:` → 原始 JSON；无前缀 → 字面量
-- `forward: true` 转发真实请求并改写码字段；`false` 完全离线 stub
-- `mockTier`：coverage 模式 preload 启用层级，如 `L1+L2`、`L1+L2+L3`
-- `routes` 来自 `routes.txt`；forge 菜单后 harness 自动追加 `<a href>`
-- `captureResponses` / `recordWs` 仅 depth 模式有效
-- `waitUntil`：大型 SPA 用 `domcontentloaded`，避免 `networkidle2` 挂起
-- `routeTimeout`：单路由 `page.goto` 超时（毫秒）
-- `proxy`：Puppeteer `--proxy-server`；也可设 `HTTP_PROXY` / `HTTPS_PROXY`
+Field notes:
+- `runtimeMode`: `depth` (Puppeteer), `coverage` (browser MCP), `both`
+- `cookies[].value` prefixes: `b64json:` → base64(JSON); `json:` → raw JSON; unprefixed → literal
+- `forward: true` forwards real requests and rewrites status codes; `false` stubs completely offline
+- `mockTier`: preload tiers for coverage mode (e.g. `L1+L2`, `L1+L2+L3`)
+- `routes`: from `routes.txt`; harness auto-appends discovered `<a href>` after forging menus
+- `captureResponses` / `recordWs`: depth mode only
+- `waitUntil`: use `domcontentloaded` for large SPAs to avoid hanging on `networkidle2`
+- `routeTimeout`: per-route `page.goto` timeout (ms)
+- `proxy`: passed to Puppeteer `--proxy-server` (or use `HTTP_PROXY` / `HTTPS_PROXY`)
 
-### B1. 双 stub 模板（role_permissions + permissions/all）
+### B1. Dual-Stub Template (`role_permissions` + `permissions/all`)
 
 ```json
 "stubs": [
@@ -193,13 +192,13 @@ grep -rhoaE '([A-Z_][A-Z0-9_]*):\{name:"[^"]*",link:"/[^"]+"\}' js | head
 ]
 ```
 
-外层字段名（`response_code` / `code` / `data`）须与 A2 拦截器门一致；`permissions` 须覆盖 tree 中所有 leaf code。
+Match outer field names (`response_code` / `code` / `data`) to Gate A2, and cover every leaf code in `permissions`.
 
 ---
 
-## C. coverage 模式：preload 配置
+## C. coverage Mode: preload Configuration
 
-编辑 `scripts/preload.js` 顶部 `CONFIG` 对象，或通过 CDP 注入前替换：
+Edit the top `CONFIG` object in `scripts/preload.js` or replace prior to CDP injection:
 
 ```javascript
 const CONFIG = {
@@ -211,14 +210,14 @@ const CONFIG = {
   neutralizeVueRouter: true,
   observe: { storageReads: false, cookieReads: false, xhrHeaders: true },
   neutralize: { fields: ['response_code', 'code'], success: 0 },
-  stubs: [ /* 同 config.json stubs */ ],
+  stubs: [ /* same as config.json stubs */ ],
   apiPattern: /\/(api|apis|v\d+|dev|internal|graphql)\//i,
 };
 ```
 
-验证：`window.__API_RECON_PRELOAD__ === true` 且 pathname 稳定。
+Verify `window.__API_RECON_PRELOAD__ === true` and pathname stays stable.
 
-导出录制结果：
+Export recorded data:
 
 ```javascript
 JSON.stringify({
@@ -231,27 +230,23 @@ JSON.stringify({
 
 ---
 
-## D. preload / runtime Hook 能力
+## D. preload / runtime Hook Capabilities
 
-preload（coverage）与 runtime_harvest（depth）内置的浏览器 Hook 能力及覆盖范围：
-
-| Hook 能力 | 对 API 发现的价值 | 覆盖 |
+| Capability | API Discovery Value | Support |
 |---|---|---|
-| Hook fetch / XHR.open | 录请求 URL/方法 | ✅ `recordDetail` + `__API_RECON_LOG__` |
-| Hook XHR.setRequestHeader | 发现 Authorization 等头 | ✅ `observe.xhrHeaders` |
-| Hook localStorage/cookie 读 | 确认会话键名 | ⚠️ 可选 `observe.storageReads/cookieReads` |
-| Vue 获取路由 | 补全 frontendRoutes | ✅ `__API_RECON_ROUTES__`（已加载路由） |
-| Vue 路由守卫中和 / 登录跳转阻断 | 撑开模块触发 API | ✅ `neutralizeVueRouter` + 原生跳转中和 |
-| React 获取路由 | 补路由 | ⚠️ 静态 + 点击；无专用 Hook |
-| 页面跳转阻断（登录 path） | 留页分析 | ⚠️ 仅阻断登录 path，避免挡业务导航 |
-| Hook 加密库（CryptoJS/SM 等） | 加密参数 → 明文 API body | ❌ 须手工 Hook 加密函数入参；结论写 config |
-| 反调试 bypass | 否则 runtime 录不到 API | ❌ 须手工处理；静态仍可用 |
+| Hook fetch / XHR.open | Captures URL/method | ✅ `recordDetail` + `__API_RECON_LOG__` |
+| Hook XHR.setRequestHeader | Discovers Authorization etc. | ✅ `observe.xhrHeaders` |
+| Hook localStorage/cookie reads | Confirms session keys | ⚠️ Optional `observe.storageReads/cookieReads` |
+| Vue route extraction | Supplements `frontendRoutes` | ✅ `__API_RECON_ROUTES__` (loaded routes) |
+| Vue guard neutralize / login block | Opens modules to fire APIs | ✅ `neutralizeVueRouter` + native nav block |
+| React route extraction | Supplements routes | ⚠️ Static + clicking only |
+| Login redirect block | Stays inside shell | ⚠️ Blocks login path only |
+| Crypto library hooks (CryptoJS/SM) | Decrypts body params | ❌ Manual hook required on encoder input |
+| Anti-debugging bypass | Needed if runtime blocks | ❌ Manual handling; static still works |
 
 ---
 
-## E. Endpoint 提取正则（静态过少时）
-
-在 `harvest_static.py` 的 `extract_endpoints` 放宽，或手动：
+## E. Endpoint Extraction Regex (When Static Finds Too Few)
 
 ```bash
 grep -rhoaE '"/[a-z][A-Za-z0-9_/\-]{3,}"' js | sort -u
@@ -260,60 +255,58 @@ grep -rhoaE '/api/[a-zA-Z0-9_./-]+' js | sort -u
 
 ---
 
-## F. 排障
+## F. Troubleshooting
 
-| 现象 | 原因 → 处理 |
+| Symptom | Cause → Fix |
 |---|---|
-| 静态 API 很少 | endpoint 方言不匹配 → 放宽正则（D 节） |
-| chunk 数 ≪ manifest | CSS-only 或未部署 chunk；404 已重试 |
-| runtime 仍显示登录页 | 渲染门错误 → 复查 A1：键名、容器、编码、domain |
-| 进壳但模块空白 | 内容门 → forge 菜单（A3）；`routes` path 可能不对 |
-| 每路由只有 bootstrap/locale | 权限码不全 → I 节权限树还原；检查 `role_permissions` + `permissions/all` 双 stub |
-| 侧栏有项但子页空白 | tree 缺 intermediate 节点或 code 与 `userRouteAuth` 不一致 |
-| 每个 API 都跳登录 | 拦截器门 → 确认 `neutralize`；嵌套字段需扩展 walk 逻辑 |
-| WS 帧为 0 | 需用户交互后才 subscribe；加长 `perRouteMs` |
-| 响应体空 | 仅 `forward: true` 时有真实响应 |
-| Chromium 缺失 | 安装 chromium 或设置 `config.chromium` / `CHROMIUM` |
-| Mock 很多仍回登录 | Hook 太晚或缺 `location.href` setter → document-start + preload |
-| 列表全空 | L3 空数组正常；继续点 Tab/设置/详情 |
-| 误把 Redux action 当路由 | 过滤含 get/set/change/clear/toggle/upload 的内部 path |
-| Vue 仍跳登录 | preload 非 document-start → 改注入时机；或 `neutralizeVueRouter: false` 时手动清守卫 |
-| 响应里有 URL 但未进 log | 开 `extractUrlsFromResponse`；或从 `__API_RECON_DETAIL__` 人工提取 |
-| 不知 Authorization 头名 | 开 `observe.xhrHeaders` 或 DevTools 查看请求头 |
-| runtime 极慢 / 超时 | 改 `waitUntil: domcontentloaded`；降 `routeTimeout`；勿用 `networkidle2` |
-| 代理连接失败 | 检查 `proxy` / 环境变量；Puppeteer 与 curl 代理端口一致 |
+| Very few static APIs | Endpoint dialect mismatch → widen regex (Section E) |
+| Chunk count ≪ manifest | CSS-only or undeployed chunks; 404s retried |
+| Runtime stays on login page | Render Gate wrong → recheck A1 key, container, encoding, domain |
+| Enters shell, blank modules | Content Gate → forge menus (A3); verify `routes` paths |
+| Only bootstrap/locale per route | Missing perm codes → restore tree (Section I); dual stubs |
+| Sidebar present, child pages blank | Missing intermediate nodes or code mismatch vs `userRouteAuth` |
+| Every API redirects to login | Interceptor Gate → check `neutralize`; handle nested fields |
+| 0 WS frames | Subscription waits for interaction; increase `perRouteMs` |
+| Empty response bodies | Real responses only captured when `forward: true` |
+| Missing Chromium | Install Chromium or set `config.chromium` / `CHROMIUM` |
+| Redirects despite heavy mocks | Hook injected late or missed `location.href` → document-start |
+| Empty lists | Expected under L3; click tabs/settings/details |
+| Redux actions mistaken for routes | Filter internal paths containing get/set/change/clear/toggle/upload |
+| Vue still redirects | preload not injected at document-start |
+| URLs in responses not logged | Enable `extractUrlsFromResponse` or inspect `__API_RECON_DETAIL__` |
+| Unknown Authorization header | Enable `observe.xhrHeaders` or check DevTools |
+| Runtime very slow / hangs | Use `waitUntil: domcontentloaded` and lower `routeTimeout` |
+| Proxy errors | Verify `proxy` / env vars match curl port |
 
 ---
 
-## G. hardened 目标
+## G. Hardened Targets
 
-服务端逐步校验会话（不可 forge 的签名 cookie、服务端渲染且不可 stub 的菜单）时，runtime 会在 shell 处卡住。预期行为：
+When the server strictly enforces sessions (unforgeable signed cookies, server-rendered menus), runtime stops at the shell. Expected behavior:
 
-- **静态足够做 endpoint 枚举** — 模块 path 在代码里
-- 若授权允许，用**真实会话**跑同一 harness：`forward: true`、无需 neutralize，捕获真实 methods/params/responses
-
----
-
-## H. 单次任务清单
-
-1. 确认授权范围
-2. **阅读** `scripts/harvest_static.py` → 按目标调整 → 运行 → 审 `api_static.txt`、`routes.txt`
-3. **Phase 1b**：path 锚点扩窗 + 绑定层 → `param_candidates.json`（J 节）
-4. 逆向 A1/A2/A3 → 写站点专属 `config.json`
-5. **阅读并调整** `runtime_harvest.js` / `preload.js` 后再执行
-6. `runtimeMode=depth`：`npm install` → 运行调整后的 harvest 脚本
-7. `runtimeMode=coverage/both`：document-start 注入调整后的 preload → browser MCP 动态枚举 + **参数触发矩阵**
-8. 模块不渲染 → **I 节权限树还原** → patch stubs → 重跑
-9. 参数多样本 diff + 错误反推 → `params_merged.json`
-10. 合并 → `site_map.json` + `api_merged.txt`，诚实标注覆盖、缺口及脚本改动点
+- **Static suffices for endpoint enumeration** — paths live in client bundles.
+- When authorized, run the same harness with a **real session** (`forward: true`, no neutralize) to capture live methods/params/responses.
 
 ---
 
-## I. 权限树还原（Phase 4 深化）
+## H. Single-Task Checklist
 
-当 forge 简单 `menus: [{ path, show: true }]` 无效、子模块仍不 mount 时使用。
+1. Confirm authorized scope
+2. Read, tailor, and run `scripts/harvest_static.py` → review `api_static.txt`, `routes.txt`
+3. Phase 1b: anchor expansion + binding layer → `param_candidates.json` (Section J)
+4. Reverse A1/A2/A3 → write `config.json`
+5. Read and tailor `runtime_harvest.js` / `preload.js`
+6. `runtimeMode=depth`: `npm install` → run harvest script
+7. `runtimeMode=coverage/both`: document-start preload → dynamic clicks + **param trigger matrix**
+8. Blank modules → **Section I** permission tree → patch stubs → re-run
+9. Multi-sample diff + error inference → `params_merged.json`
+10. Merge → `site_map.json` + `api_merged.txt`, documenting coverage, gaps, and script edits
 
-### I1. 定位 auth 模块
+---
+
+## I. Permission Tree Restoration (Phase 4 Deep Dive)
+
+### I1. Locate the Auth Module
 
 ```bash
 grep -l 'userRouteAuth' js/*.js
@@ -321,104 +314,83 @@ grep -l 'routeMap\|routeLink' js/*.js
 grep -rhoaE 'getResultTree|role_permissions|permissions/all' js | head
 ```
 
-记录：**权限 API path**、**响应字段名**、**消费 chunk 文件名**。
+Record permission API paths, response field names, and consuming chunk filenames.
 
-### I2. 提取 routeMap
+### I2. Extract `routeMap`
 
 ```bash
 python3 scripts/extract_route_map.py recon/js recon/
-# 产出 recon/route_map.json
+# Output: recon/route_map.json
 ```
 
-若 `[!] no routeMap pattern found`：放宽 `extract_route_map.py` 中正则，或手工 grep：
+If `[!] no routeMap pattern found`, relax the regex in `extract_route_map.py` or grep manually:
 
 ```bash
 grep -rhoaE '([A-Z_][A-Z0-9_]*):\{name:"[^"]*",link:"/[^"]+"\}' js | head -20
 ```
 
-### I3. 构建权限树 + stub
+### I3. Build Permission Tree + Stubs
 
 ```bash
 python3 scripts/build_perm_tree.py recon/js recon/ --config recon/config.json
 ```
 
-脚本逻辑：
-1. 解析 `userRouteAuth={MONITOR:{url:...},...}`（含 webpack 别名 `He=o.DASHBOARD`）
-2. 用 `route_map.json` 解析 alias → 真实 path
-3. 按 code 前缀推断 parent（`MONITOR_ALERT` → `MONITOR`）
-4. 输出 `permissions_tree.json`、`permissions_all_stub.json`、`role_permissions_stub.json`
-5. `--config` 时自动写入 `config.json` 的 `stubs` 与扩展 `routes`
+Adjust at the top of the script as needed: `DEFAULT_ROOTS`, `DEFAULT_PREFIX_PARENT`, `DEFAULT_EXTRA_PARENT`.
 
-**按目标调整**（在脚本顶部）：
-- `DEFAULT_ROOTS`：顶级模块 code 列表
-- `DEFAULT_PREFIX_PARENT`：`PREFIX_` → parent 映射
-- `DEFAULT_EXTRA_PARENT`：非前缀关系的 orphan 节点
-
-### I4. 校验 stub 一致性
+### I4. Check Stub Consistency
 
 ```bash
-# permissions 数量应 ≈ userRouteAuth 条目数
 wc -l recon/perm_codes_all.txt
-# routes 应覆盖 route_map 全部 link
 python3 -c "import json; m=json.load(open('recon/route_map.json')); r=set(json.load(open('recon/config.json'))['routes']); print('missing', [v['link'] for v in m.values() if v['link'] not in r])"
 ```
 
-### I5. 重跑 runtime 并对比
+### I5. Re-run Runtime & Compare
 
 ```bash
 node recon/runtime_harvest.js recon/config.json
-# 对比 forge 前后 runtime_api.json 条数；检查 /attack、/asset 等是否出现模块 API
 ```
 
-| forge 前 | forge 后（成功） |
+| Before Forge | After Forge (Success) |
 |---|---|
-| 每路由相同 3–5 条 bootstrap | 不同路由触发不同 module API |
-| 仅 `/api/locale/language` | 出现 `/api/web/...` 模块 endpoint |
-| `routes.txt` 个位路由 | `routes` 80–110+ 来自 route_map |
+| Same 3–5 bootstrap calls per route | Different module APIs per route |
+| Only `/api/locale/language` | Real `/api/web/...` module endpoints |
+| Single-digit routes | 80–110+ routes from `route_map` |
 
-### I6. 仍失败时
+### I6. If Still Failing
 
-- **coverage 模式**：点击侧栏 + Tab，权限 gating 可能在交互后才请求
-- **stub 字段**：对比真实 API（curl + 真实 session）与 stub 的 nesting
-- **额外守卫**：grep `hasPermission|checkRole|func.` 等按钮级检查，扩展 `role_permissions.permissions`
-- **静态兜底**：模块 API path 仍在 `api_static.txt`，runtime 仅补 METHOD/body；参数保留 `param_candidates.json` + 已录样本
+- **coverage mode**: click sidebar + tabs (permissions may gate lazy fetches)
+- **stub shape**: compare nesting against a real authenticated response
+- **extra guards**: grep `hasPermission|checkRole|func.` and add to `role_permissions.permissions`
+- **static fallback**: paths remain in `api_static.txt`; keep `param_candidates.json` + captured samples
 
 ---
 
-## J. 参数逆向（Phase 1b / 5b / 5c）
+## J. Parameter Reversing (Phase 1b / 5b / 5c)
 
-**方法论，非通用脚本。** 找 path 用正则；找参数用锚点扩窗 + UI 绑定链 + 多样本 diff + 错误反推。
+**Methodology, not a generic script.** Use regex for paths; use anchor expansion, UI binding traces, multi-sample diffs, and error inference for parameters.
 
-### J1. 锚点扩窗 — 从 path 找组包对象
+### J1. Anchor Window Expansion
 
 ```bash
-# 以 Phase 1 已知 path 为锚
 grep -n '"/api/user/list"' js/*.js
 grep -rhoaE '.{0,120}("/api[^"]+").{0,200}' js | head
 grep -rhoaE '(params|data|body|payload)\s*:\s*\{' js | head
 grep -rhoaE '(get|post|put|delete|patch)\([^,]+,\s*\{' js | head
 ```
 
-### J2. 包装层与传输形态
+### J2. Wrappers & Transport Forms
 
 ```bash
-# axios / 统一 request
 grep -rhoaE '(axios|request)\.(get|post|put|delete|patch)\(' js | head
 grep -rhoaE 'interceptors\.(request|response)' js | head
-
-# GraphQL
 grep -rhoaE '(query|mutation)\s+\w+|gql`|graphql\(' js | head
 grep -rhoaE '\$[a-zA-Z_]+\s*:\s*(Int|String|Boolean|\[)' js | head
-
-# FormData / multipart
 grep -rhoaE 'FormData|\.append\(' js | head
-
-# 路径参数
 grep -rhoaE 'path:\s*"/[^"]*:[^"]+"' js | head
 grep -rhoaE 'useParams|route\.params|\$route\.params' js | head
 ```
 
-### J3. 校验门 — 必填 / 格式 / 枚举
+### J3. Validation Gates — Required / Format / Enum
 
 ```bash
 grep -rhoaE '(required|message|pattern|enum|validator)\s*:' js | head
@@ -427,74 +399,70 @@ grep -rhoaE 'rules\s*:\s*\[|name:\s*["\'][a-zA-Z_]+["\']' js | head
 grep -rhoaE 'label.*value|options\s*:\s*\[' js | head
 ```
 
-### J4. 绑定层 — 表单 → API
+### J4. Binding Layer — Form → API
 
 ```bash
 grep -rhoaE 'onFinish|handleSubmit|getFieldsValue|validateFields' js | head
 grep -rhoaE '(pick|omit|transform|dayjs|moment)\(' js | head
 ```
 
-runtime 补位：DevTools → Network → 请求 → **发起程序**（call stack）从 `fetch`/`send` 往上追组包函数。
+Trace DevTools → Network → Initiator call stack upward from `fetch`/`send`.
 
-### J5. 加密参数
+### J5. Encrypted Parameters
 
 ```bash
 grep -rhoaE 'encrypt|decrypt|sign|CryptoJS|sm2|sm3|sm4|RSA|AES' js | head
 ```
 
-**勿在密文上猜字段** — Hook 加密函数**入参**，在加密前录 plaintext payload；结论写 `config.json` / `param_candidates.json`。
+**Never guess fields from ciphertext** — hook the encoder function's **input** to capture plaintext payloads.
 
-### J6. 参数触发矩阵（Phase 3 必做）
+### J6. Parameter Trigger Matrix (Required in Phase 3)
 
-对每模块按操作各录一次，diff 请求 body/query：
-
-| 操作 | 关注 |
+| Action | Focus |
 |---|---|
-| 列表首屏 | 分页默认值 |
-| 搜索 | keyword、filters |
-| 高级筛选 | optional 字段 |
-| 新建/编辑 | 完整 entity |
-| 批量/导出 | `ids[]`、`exportType` |
-| 排序/翻页 | `sortField`、`order` |
+| Initial list load | Pagination defaults |
+| Search | keyword, filters |
+| Advanced filter | optional fields |
+| Create / Edit | full entity |
+| Bulk / Export | `ids[]`, `exportType` |
+| Sort / Page | `sortField`, `order` |
 
-产出 `param_samples.json`：`[{ "path", "method", "action": "search", "body", "query", "headers" }]`
+Output `param_samples.json`: `[{ "path", "method", "action": "search", "body", "query", "headers" }]`
 
-### J7. 置信度规则
+### J7. Confidence Criteria
 
-| 置信度 | 条件 |
+| Level | Condition |
 |---|---|
-| **高** | 静态 callsite + runtime ≥2 样本一致 |
-| **中** | 仅静态，或仅 1 次 runtime |
-| **低** | 响应/错误反推，未二次验证 |
-| **待触发** | 静态已知字段，UI/权限未跑到 |
+| **High** | Static callsite + ≥2 matching runtime samples |
+| **Medium** | Static only, or 1 runtime sample |
+| **Low** | Inferred from response/error only, unverified |
+| **Pending** | Known statically, UI/permission not reached |
 
-### J8. 场景快配
+### J8. Quick Recipes by Scenario
 
-| 场景 | 顺序 |
+| Scenario | Order |
 |---|---|
-| REST 列表页 | J1 组包对象 → J6 四次 diff → J3 rules |
-| 新建/编辑表单 | J3 Form name → J4 submit 链 → runtime 提交 + 故意留空看 400 |
-| GraphQL | J2 variables 声明 → runtime 各 operation 录 variables |
-| 加密 body | J5 Hook 入参 → 加密前字段即真实 params |
+| REST list page | J1 payload object → J6 4-action diff → J3 rules |
+| Create/Edit form | J3 Form names → J4 submit chain → runtime submit + intentional blank 400 |
+| GraphQL | J2 `variables` decl → runtime capture per operation |
+| Encrypted body | J5 hook encoder input → plaintext before encryption |
 
-### J9. 与 api-recon 阶段映射
+### J9. Phase Mapping
 
-| api-recon | 参数 recon |
+| api-recon | Parameter Recon |
 |---|---|
-| Phase 1 静态 | J1 锚点扩窗 |
-| Phase 2 A2 拦截器 | 全局注入字段（tenantId、sign） |
-| Phase 3 runtime | J6 触发矩阵 + `param_samples.json` |
-| Phase 4 权限树 | 不同模块表单不同 → 权限够才触发全字段 |
-| Phase 5 合并 | `params_merged.json` + 置信度；勿单样本定必填 |
+| Phase 1 Static | J1 anchor expansion |
+| Phase 2 A2 Interceptor | Global injected fields (`tenantId`, `sign`) |
+| Phase 3 Runtime | J6 trigger matrix + `param_samples.json` |
+| Phase 4 Permission Tree | Unlocks module forms and full field sets |
+| Phase 5 Merge | `params_merged.json` + confidence levels |
 
-### J10. 排障
+### J10. Troubleshooting
 
-| 现象 | 处理 |
+| Symptom | Handling |
 |---|---|
-| 静态有字段名 runtime 从未出现 | 标注「待触发」；补权限树 / 点高级筛选 / 联动 select 各 option |
-| 同 path 不同 body 形状 | 正常 — 按 `action` 分条记录，勿强行合并 schema |
-| stub 响应假但想看 params | **看 outbound 请求** body/headers，勿从 stub 响应反推 |
-| 400 报 nested field | 注意外层包装 `data`/`bizData`/`variables` |
-| GraphQL 只见 operation 名 | 展开 `variables` JSON；静态找 `$var: Type` |
-
----
+| Static field never seen at runtime | Mark "pending"; restore permissions / open advanced filters / toggle selects |
+| Multiple body shapes on same path | Normal — split entries by `action` |
+| Fake stub responses | Inspect **outbound request** body/headers |
+| 400 reports nested field | Check wrapper keys (`data`, `bizData`, `variables`) |
+| GraphQL shows operation name only | Expand `variables` JSON; grep `$var: Type` statically |

@@ -55,65 +55,65 @@ type LayerMeta = {
 
 export const RETRY_LAYERS = {
   connect: {
-    title: "建连重试",
-    where: "SDK · 拿到 200 之前",
+    title: "Connect Retry",
+    where: "SDK · before receiving 200",
     trigger:
-      "连不上或还没拿到 200：连接重置 / 读写超时 / DNS 失败等网络层错误，以及 HTTP 408、429、500、502、503、504。",
-    skips: "其余状态码（400 / 401 / 403 / 404 / 413 / 422 等）都是确定性拒绝，重发也一样失败，直接上抛。",
-    desc: "原样重发同一个请求。流一旦开始（已经拿到 200），中途断开就不归这层管了。",
-    attemptsLabel: "重试次数",
+      "Connection or pre-200 errors: reset, timeout, DNS failure, and HTTP 408/429/500/502/503/504.",
+    skips: "Other status codes (400 / 401 / 403 / 404 / 413 / 422 etc.) are deterministic rejections and fail immediately without retry.",
+    desc: "Resends the exact request. Once streaming begins (HTTP 200 received), mid-stream drops move to outer layers.",
+    attemptsLabel: "Retry Count",
     defAttempts: 3,
-    defInterval: "0.5s→1s→2s 指数（封顶 8s）",
-    offHint: "-1 = 一次都不重试，失败立刻上抛",
+    defInterval: "0.5s→1s→2s exponential (cap 8s)",
+    offHint: "-1 = no retries, propagate failure immediately",
   },
   empty: {
-    title: "空响应重试",
-    where: "SDK · 仅 openai 格式",
+    title: "Empty Response Retry",
+    where: "SDK · openai format only",
     trigger:
-      "HTTP 200、finish_reason 是正常 stop，但整条响应一个内容块都没有——网关空帧、思考字段丢帧、采样打嗝都会长这样。",
-    skips: "因 max_tokens 截断而没有内容的不算（那要靠调高输出上限解决，重发只会再撞一次）。",
-    desc: "重发整个 prompt，所以在长上下文上比较贵，次数不宜给大。",
-    attemptsLabel: "重试次数",
+      "HTTP 200 with finish_reason=stop, yet zero content blocks — typical of gateway empty frames, dropped thinking fields, or sampling glitches.",
+    skips: "Empty responses caused by max_tokens truncation are excluded (raise max_tokens instead).",
+    desc: "Resends the entire prompt; keep count low for long contexts.",
+    attemptsLabel: "Retry Count",
     defAttempts: 2,
-    defInterval: "0.5s→1s→2s 指数（封顶 8s）",
-    offHint: "-1 = 空响应直接原样交出",
+    defInterval: "0.5s→1s→2s exponential (cap 8s)",
+    offHint: "-1 = pass empty response through as-is",
   },
   stream: {
-    title: "同 provider 安全窗口重试",
-    where: "本项目 · 未交付输出前",
+    title: "Same-provider safe-window retry",
+    where: "This app · before output emission",
     trigger:
-      "流已经建立（拿到 200）之后才出问题：连接中途断开、供应商 overloaded、流内的 429 / 5xx 错误事件——且一个 token 都还没交给调用方。",
+      "Fails after HTTP 200 before any token is emitted (dropped stream, overloaded, in-stream 429/5xx).",
     skips:
-      "默认情况下，额度耗尽（402 / insufficient_quota）交给轮询换配置；下方可把 HTTP 状态码改为同配置重试。上下文过长和已交付输出后的断流仍不会强制重放。",
-    desc: "在同一个配置上重放同一个请求。因为还没交付任何输出，重放不会重复模型输出或工具执行。",
-    attemptsLabel: "重试次数",
+      "By default, 402/insufficient_quota rotates profiles. Override HTTP status codes below to retry same profile.",
+    desc: "Replays the request on the same profile before any output is emitted, so tool calls never duplicate.",
+    attemptsLabel: "Retry Count",
     defAttempts: 2,
-    defInterval: "0.5s→1s 指数（封顶 4s）",
-    offHint: "-1 = 断流直接交给外层的意图重跑",
+    defInterval: "0.5s→1s exponential (cap 4s)",
+    offHint: "-1 = pass broken stream directly to outer intent re-run",
   },
   breaker: {
-    title: "轮询熔断",
-    where: "本项目 · 进程级，全局一份",
+    title: "Rotation Breaker",
+    where: "This app · process-level global",
     trigger:
-      "默认：瞬时失败（429、5xx、网络错误）连续累计到阈值时熔断；402、401 / 403、404 第一次就熔断。下方错误规则可覆盖 HTTP 状态码的动作与硬熔断属性。",
-    skips: "成功一次即清零，所以偶尔抽风的配置不会被慢慢攒到熔断。",
-    desc: "熔断后进入冷却，冷却期内轮询直接跳过这个配置。状态落库，重启不丢。",
-    attemptsLabel: "连续失败几次熔断",
+      "Default: transient failures trip after threshold; 402/401/403/404 trip immediately.",
+    skips: "A single success resets the failure counter, preventing sporadic blips from tripping the breaker.",
+    desc: "Tripped profiles cool down and are skipped by rotation. State persists across restarts.",
+    attemptsLabel: "Consecutive failures to trip",
     defAttempts: 3,
-    defInterval: "1min→5min→30min 梯度",
-    offHint: "-1 = 瞬时失败永不熔断（确定性失败仍然熔断）",
+    defInterval: "1min→5min→30min stepped",
+    offHint: "-1 = never trip breaker on transient errors (deterministic errors still trip)",
   },
   intent: {
-    title: "意图重跑",
-    where: "本项目 · 进程级，全局一份",
+    title: "Intent Re-run",
+    where: "This app · process-level global",
     trigger:
-      "前面几层都没兜住：worker 以 model_error 收场——内层重试全部用尽，或者流已经开始交付输出后才断掉（那时重放不安全，只能整条重来）。",
-    skips: "额度耗尽已经由轮询换配置处理，不在这里重跑；任务被暂停 / 终止 / 进入收尾时立即让位，不占用退避时间。",
-    desc: "整条意图从头再跑一遍。它是最外层，一次重跑意味着里面几层的次数会再乘一遍。",
-    attemptsLabel: "重跑次数",
+      "When inner layers are exhausted and the worker exits with model_error (or the stream breaks after emitting output), the whole intent re-runs.",
+    skips: "Quota exhaustion is handled by rotation; paused/stopped/wrap-up tasks yield immediately.",
+    desc: "Re-runs the whole intent from scratch. This is the outermost layer and multiplies inner retry counts.",
+    attemptsLabel: "Re-run Count",
     defAttempts: 2,
-    defInterval: "固定 3s",
-    offHint: "-1 = 不重跑，该意图直接判为 blocked",
+    defInterval: "Fixed 3s",
+    offHint: "-1 = do not re-run; mark intent as blocked immediately",
   },
 } satisfies Record<string, LayerMeta>;
 
@@ -191,11 +191,11 @@ export function RetryRuleFields({
         </div>
         {/* 哪些错误会走到这层，具体到状态码——填了旋钮却看不到效果，多半是错误压根不落在这层。 */}
         <p className="text-muted-foreground text-xs">
-          <span className="font-medium text-foreground">触发</span>：{meta.trigger}
+          <span className="font-medium text-foreground">Triggers</span>：{meta.trigger}
         </p>
         {!compact && meta.skips && (
           <p className="text-muted-foreground text-xs">
-            <span className="font-medium text-foreground">不走这层</span>：{meta.skips}
+            <span className="font-medium text-foreground">skips this layer</span>：{meta.skips}
           </p>
         )}
         {!compact && <p className="text-muted-foreground text-xs">{meta.desc}</p>}
@@ -209,25 +209,25 @@ export function RetryRuleFields({
             id={`${idPrefix}-${layer}-n`}
             min={-1}
             value={value.attempts}
-            placeholder={`默认 ${meta.defAttempts}`}
+            placeholder={`Default ${meta.defAttempts}`}
             onChange={(n) => onChange({ ...value, attempts: n })}
           />
         </div>
         <div className="flex items-center gap-2">
           <Label htmlFor={`${idPrefix}-${layer}-ms`} className="text-muted-foreground text-xs">
-            间隔 ms
+            Interval ms
           </Label>
           <NumField
             id={`${idPrefix}-${layer}-ms`}
             min={0}
             value={value.interval_ms}
-            placeholder="默认退避"
+            placeholder="Default Backoff"
             onChange={(n) => onChange({ ...value, interval_ms: n })}
           />
-          <span className="text-muted-foreground text-xs">{human ? `固定 ${human}` : meta.defInterval}</span>
+          <span className="text-muted-foreground text-xs">{human ? `Fixed ${human}` : meta.defInterval}</span>
         </div>
       </div>
-      {!compact && <p className="text-muted-foreground text-xs">留空 = 用默认；{meta.offHint}。</p>}
+      {!compact && <p className="text-muted-foreground text-xs">Blank = default; {meta.offHint}.</p>}
     </div>
   );
 }
@@ -243,10 +243,10 @@ export function ProfileRetryFields({
   return (
     <div className="grid gap-3 rounded-lg border p-3">
       <div className="grid gap-0.5">
-        <Label className="text-sm">重试覆盖</Label>
+        <Label className="text-sm">Retry Overrides</Label>
         <p className="text-muted-foreground text-xs">
-          只对这个配置生效，覆盖「重试与退避」里的全局默认。每格留空 = 跟随全局；次数填 -1 = 关掉这层重试；
-          间隔填了就用固定间隔取代指数退避。熔断与意图重跑是进程级的，只能在全局那页调。
+          Applies only to this profile, overriding global Retry & Backoff defaults. Blank = follow global; -1 = disable layer;
+          a fixed interval replaces exponential backoff. Circuit breaker and intent re-run are process-level (configured globally).
         </p>
       </div>
       {(["connect", "empty", "stream"] as const).map((k) => (
@@ -262,10 +262,10 @@ export function ProfileRetryFields({
       ))}
       <div className="border-t pt-3">
         <div className="mb-2 grid gap-0.5">
-          <Label className="text-sm">本配置错误规则</Label>
+          <Label className="text-sm">Profile Error Rules</Label>
           <p className="text-muted-foreground text-xs">
-            留空 = 沿用「重试与退避」里的全局错误规则。此处按状态码覆盖全局：例如网关只给这个配置轮换了会 402
-            的号，可单独加一条 402「同配置重试/立即切换」而不动其它配置。
+            Blank = inherit global error rules. Override per HTTP status code here — e.g. if only this profile rotates accounts returning 402,
+            add a 402 rule (Retry Same Profile / Failover Immediately) without affecting others.
           </p>
         </div>
         <ErrorRulesEditor
@@ -278,9 +278,9 @@ export function ProfileRetryFields({
 }
 
 const ACTION_LABELS = {
-  retry_same: "同配置重试，耗尽后切换",
-  failover: "立即切换下一配置",
-  reject: "直接报错",
+  retry_same: "Retry same profile, then failover",
+  failover: "Failover immediately",
+  reject: "Raise Error",
 } as const;
 
 function ErrorRulesEditor({ value, onChange }: { value: LLMErrorRule[]; onChange: (v: LLMErrorRule[]) => void }) {
@@ -290,13 +290,13 @@ function ErrorRulesEditor({ value, onChange }: { value: LLMErrorRule[]; onChange
     <div className="grid gap-3 rounded-lg border p-3">
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="grid gap-1">
-          <Label className="text-sm">错误处理规则</Label>
+          <Label className="text-sm">Error Handling Rules</Label>
           <p className="text-muted-foreground text-xs leading-relaxed">
-            按 HTTP 状态码覆盖内置行为，支持精确码（如 402）或状态码族（如 5xx），精确码优先。
-            “同配置重试”使用上方安全窗口的次数和间隔，耗尽后再切换。未添加的状态码保持现有默认行为。
+            Override built-in behavior by HTTP status code (exact like 402 or family like 5xx; exact wins).
+            "Retry Same Profile" uses the safe-window count/interval above before failing over. Unlisted codes keep defaults.
           </p>
           <p className="text-muted-foreground text-xs">
-            默认：401/402/403/404 立即切换并硬熔断；408/429/5xx 切换并按连续失败阈值熔断；400/413/422 直接报错。
+            Defaults: 401/402/403/404 failover & hard-trip; 408/429/5xx failover & trip on threshold; 400/413/422 raise error.
           </p>
         </div>
         <Button
@@ -306,13 +306,13 @@ function ErrorRulesEditor({ value, onChange }: { value: LLMErrorRule[]; onChange
           disabled={value.length >= 32}
           onClick={() => onChange([...value, { status: "402", action: "retry_same", hard_failure: false }])}
         >
-          <PlusIcon /> 添加规则
+          <PlusIcon /> Add Rule
         </Button>
       </div>
 
       {value.length === 0 ? (
         <div className="rounded-md border border-dashed p-4 text-center text-muted-foreground text-xs">
-          当前使用全部内置规则。若网关会轮换多个账号，可添加 402 并选择“同配置重试”。
+          Using all built-in rules. If your gateway rotates accounts, add 402 with "Retry Same Profile".
         </div>
       ) : (
         <div className="grid gap-2">
@@ -320,7 +320,7 @@ function ErrorRulesEditor({ value, onChange }: { value: LLMErrorRule[]; onChange
             // biome-ignore lint/suspicious/noArrayIndexKey: compact settings rows have no persisted identity.
             <div key={index} className="flex flex-wrap items-center gap-2 rounded-md border bg-muted/20 p-2">
               <Input
-                aria-label={`第 ${index + 1} 条状态码`}
+                aria-label={`Rule ${index + 1} status code`}
                 className="w-24"
                 maxLength={3}
                 placeholder="402 / 5xx"
@@ -328,7 +328,7 @@ function ErrorRulesEditor({ value, onChange }: { value: LLMErrorRule[]; onChange
                 onChange={(e) => update(index, { status: e.target.value.trim() })}
               />
               <select
-                aria-label={`第 ${index + 1} 条处理动作`}
+                aria-label={`Rule ${index + 1} action`}
                 className="h-9 min-w-52 rounded-md border border-input bg-background px-3 text-sm shadow-xs"
                 value={rule.action}
                 onChange={(e) => update(index, { action: e.target.value as LLMErrorRule["action"] })}
@@ -341,19 +341,19 @@ function ErrorRulesEditor({ value, onChange }: { value: LLMErrorRule[]; onChange
               </select>
               <div className="flex items-center gap-2 text-xs">
                 <Checkbox
-                  aria-label={`第 ${index + 1} 条首次失败立即熔断`}
+                  aria-label={`Rule ${index + 1} trip on first failure`}
                   checked={rule.hard_failure}
                   disabled={rule.action === "reject"}
                   onCheckedChange={(checked) => update(index, { hard_failure: checked === true })}
                 />
-                首次失败立即熔断
+                Trip on first failure
               </div>
               <Button
                 type="button"
                 variant="ghost"
                 size="icon"
                 className="ml-auto"
-                aria-label={`删除第 ${index + 1} 条规则`}
+                aria-label={`Delete rule ${index + 1}`}
                 onClick={() => onChange(value.filter((_, i) => i !== index))}
               >
                 <Trash2Icon />
@@ -363,7 +363,7 @@ function ErrorRulesEditor({ value, onChange }: { value: LLMErrorRule[]; onChange
         </div>
       )}
       <p className="text-muted-foreground text-xs">
-        用户取消、请求超时和已经交付输出后的断流始终不会被这些规则强制重放。
+        User cancellations, timeouts, and broken streams after emitting output are never forcibly replayed.
       </p>
     </div>
   );
@@ -381,7 +381,7 @@ export function RetryPolicyPanel() {
       const p = await api.llmRetryPolicy();
       setPolicy({ ...ZERO_POLICY, ...p, error_rules: p.error_rules ?? [] });
     } catch (e) {
-      toast.error(`读取重试策略失败：${(e as Error).message}`);
+      toast.error(`Failed to load retry policy: ${(e as Error).message}`);
     } finally {
       setLoading(false);
     }
@@ -398,9 +398,9 @@ export function RetryPolicyPanel() {
       // 后端会把越界值夹回区间并回传，直接用回传值刷新，所见即所存。
       const saved = await api.saveLLMRetryPolicy(policy);
       setPolicy({ ...ZERO_POLICY, ...saved, error_rules: saved.error_rules ?? [] });
-      toast.success("已保存，即时生效（正在跑的这一轮调用仍用旧参数）");
+      toast.success("Saved and active immediately (in-flight calls keep old settings)");
     } catch (e) {
-      toast.error(`保存失败：${(e as Error).message}`);
+      toast.error(`Save failed: ${(e as Error).message}`);
     } finally {
       setSaving(false);
     }
@@ -411,7 +411,7 @@ export function RetryPolicyPanel() {
   if (loading) {
     return (
       <div className="flex items-center gap-2 rounded-lg border border-dashed p-10 text-muted-foreground text-sm">
-        <Loader2Icon className="size-4 animate-spin" /> 读取重试策略…
+        <Loader2Icon className="size-4 animate-spin" /> Loading retry policy…
       </div>
     );
   }
@@ -419,12 +419,12 @@ export function RetryPolicyPanel() {
   return (
     <div className="grid gap-4">
       <div className="rounded-lg border bg-muted/30 p-3 text-muted-foreground text-xs leading-relaxed">
-        一次模型调用的失败会依次经过五层重试，由内到外：
-        <span className="text-foreground"> 建连 → 空响应 → 同 provider 安全窗口 → 轮询熔断 → 意图重跑</span>
-        。内层用尽才轮到外层，所以次数是
-        <span className="text-foreground">相乘</span>
-        的——把每层都拉满，一次抖动能烧掉几十次请求。
-        全部留空即当前默认值，与没有这页时的行为完全一致。前三层可以在每个模型配置里单独覆盖。
+        A failed model call passes through five retry layers from inner to outer:
+        <span className="text-foreground"> Connect → Empty → Same-provider window → Rotation breaker → Intent re-run</span>
+        . Outer layers run only after inner ones exhaust, so counts are 
+        <span className="text-foreground">multiplied</span>
+         — maxing every layer can burn dozens of requests on one blip.
+        All blank matches the built-in defaults. The first three layers can be overridden per model profile.
       </div>
 
       <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
@@ -441,10 +441,10 @@ export function RetryPolicyPanel() {
       <div className="flex gap-2">
         <Button onClick={save} disabled={saving}>
           {saving ? <Loader2Icon className="animate-spin" /> : <SaveIcon />}
-          保存
+          Save
         </Button>
         <Button variant="outline" onClick={() => setPolicy(ZERO_POLICY)} disabled={saving}>
-          全部恢复默认
+          Reset All to Default
         </Button>
       </div>
     </div>

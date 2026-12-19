@@ -15,15 +15,17 @@ import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/u
 import { Separator } from "@/components/ui/separator";
 import { Skeleton } from "@/components/ui/skeleton";
 import { api } from "@/lib/api";
+import { type TranslateFn, useTranslation } from "@/lib/locale-provider";
 import type { Finding, FindingsPage } from "@/lib/types";
 
 const PAGE_SIZE = 20;
 
-function findingLabel(finding: Finding) {
-  return finding.name?.trim() || finding.vulnclass.trim() || "未分类";
+function findingLabel(finding: Finding, t: TranslateFn) {
+  return finding.name?.trim() || finding.vulnclass.trim() || t("task_retests_tab.uncategorized");
 }
 
 export function RetestsTab({ taskId }: { taskId: string }) {
+  const { t } = useTranslation();
   const [page, setPage] = React.useState(1);
   const [data, setData] = React.useState<FindingsPage | null>(null);
   const [selectedId, setSelectedId] = React.useState("");
@@ -73,9 +75,9 @@ export function RetestsTab({ taskId }: { taskId: string }) {
       {error ? (
         <Alert variant="destructive">
           <AlertDescription>
-            加载任务漏洞失败：{error}
+            {t("task_retests_tab.load_failed", { error })}
             <Button variant="outline" size="sm" onClick={refresh}>
-              重试
+              {t("task_retests_tab.retry")}
             </Button>
           </AlertDescription>
         </Alert>
@@ -83,8 +85,12 @@ export function RetestsTab({ taskId }: { taskId: string }) {
       <div className="grid items-start gap-4 lg:grid-cols-[minmax(16rem,22rem)_minmax(0,1fr)]">
         <Card className="min-w-0">
           <CardHeader>
-            <CardTitle>选择漏洞{data ? ` · ${data.total}` : ""}</CardTitle>
-            <CardDescription>查看本任务漏洞的复测记录，或发起新的复测。</CardDescription>
+            <CardTitle>
+              {data
+                ? t("task_retests_tab.select_finding_count", { count: data.total })
+                : t("task_retests_tab.select_finding")}
+            </CardTitle>
+            <CardDescription>{t("task_retests_tab.select_description")}</CardDescription>
           </CardHeader>
           <CardContent className="flex max-h-[32rem] flex-col overflow-y-auto">
             {!loaded && !error ? <Skeleton className="h-24 w-full" /> : null}
@@ -94,11 +100,11 @@ export function RetestsTab({ taskId }: { taskId: string }) {
                 <Button
                   variant={finding.id === selectedId ? "secondary" : "ghost"}
                   className="h-auto w-full shrink-0 flex-col items-start gap-2 whitespace-normal py-3 text-left"
-                  aria-label={`选择漏洞：${findingLabel(finding)}`}
+                  aria-label={t("task_retests_tab.select_finding_aria", { name: findingLabel(finding, t) })}
                   aria-pressed={finding.id === selectedId}
                   onClick={() => setSelectedId(finding.id)}
                 >
-                  <span className="line-clamp-2 break-words">{findingLabel(finding)}</span>
+                  <span className="line-clamp-2 break-words">{findingLabel(finding, t)}</span>
                   <span className="flex flex-wrap items-center gap-2">
                     <StatusBadge domain="severity" value={finding.severity} dot />
                     <StatusBadge domain="finding" value={finding.status} dot />
@@ -109,8 +115,8 @@ export function RetestsTab({ taskId }: { taskId: string }) {
             {loaded && findings.length === 0 ? (
               <Empty>
                 <EmptyHeader>
-                  <EmptyTitle>暂无可复测漏洞</EmptyTitle>
-                  <EmptyDescription>本任务发现漏洞后，可在这里手动发起复测。</EmptyDescription>
+                  <EmptyTitle>{t("task_retests_tab.empty_title")}</EmptyTitle>
+                  <EmptyDescription>{t("task_retests_tab.empty_description")}</EmptyDescription>
                 </EmptyHeader>
               </Empty>
             ) : null}
@@ -120,19 +126,19 @@ export function RetestsTab({ taskId }: { taskId: string }) {
               <Button
                 variant="outline"
                 size="icon-sm"
-                aria-label="上一页漏洞"
+                aria-label={t("task_retests_tab.prev_page_aria")}
                 disabled={page === 1}
                 onClick={() => setPage(page - 1)}
               >
                 <ChevronLeftIcon />
               </Button>
               <span className="text-muted-foreground text-xs">
-                第 {page} / {Math.ceil(data.total / PAGE_SIZE)} 页
+                {t("task_retests_tab.page_indicator", { page, totalPages: Math.ceil(data.total / PAGE_SIZE) })}
               </span>
               <Button
                 variant="outline"
                 size="icon-sm"
-                aria-label="下一页漏洞"
+                aria-label={t("task_retests_tab.next_page_aria")}
                 disabled={page * PAGE_SIZE >= data.total}
                 onClick={() => setPage(page + 1)}
               >
@@ -145,10 +151,10 @@ export function RetestsTab({ taskId }: { taskId: string }) {
           <div className="flex min-w-0 flex-col gap-4">
             <div className="flex flex-col gap-2">
               <div className="flex flex-wrap items-start justify-between gap-2">
-                <h2 className="min-w-0 flex-1 break-words font-medium">{findingLabel(selected)}</h2>
+                <h2 className="min-w-0 flex-1 break-words font-medium">{findingLabel(selected, t)}</h2>
                 <Button asChild variant="ghost" size="sm">
                   <Link href={`/function/findings/detail?id=${selected.finding_id || selected.id}`}>
-                    漏洞详情 <ArrowUpRightIcon data-icon="inline-end" />
+                    {t("task_retests_tab.finding_detail")} <ArrowUpRightIcon data-icon="inline-end" />
                   </Link>
                 </Button>
               </div>
@@ -157,7 +163,7 @@ export function RetestsTab({ taskId }: { taskId: string }) {
             <FindingRetestPanel
               key={selected.id}
               findingId={selected.finding_id || selected.id}
-              findingName={findingLabel(selected)}
+              findingName={findingLabel(selected, t)}
               onCompleted={refresh}
             />
           </div>

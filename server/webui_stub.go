@@ -12,7 +12,7 @@ import "net/http"
 //	cp -r web/out server/webui/dist    # (or use the build script)
 //	go build -tags embedui ./cmd/artex
 func (s *Server) webuiHandler() http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		http.Error(w, "前端未内嵌到此二进制（开发用 next dev；发布用 -tags embedui 构建）", http.StatusNotFound)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, ErrMsg("frontend_not_embedded", RequestLocale(r)), http.StatusNotFound)
 	})
 }

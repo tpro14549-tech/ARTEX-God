@@ -35,8 +35,8 @@ type FofaStatus = {
 type Dimension = "project" | "task";
 
 const ASSET_TYPES: { key: string; label: string }[] = [
-  { key: "subdomain", label: "子域名" },
-  { key: "service", label: "服务" },
+  { key: "subdomain", label: "Subdomain" },
+  { key: "service", label: "Service" },
   { key: "app", label: "App" },
 ];
 
@@ -44,8 +44,8 @@ export default function AssetSyncPage() {
   return (
     <div className="p-4 md:p-6">
       <div className="mb-4">
-        <h1 className="font-semibold text-xl">资产同步</h1>
-        <p className="text-muted-foreground text-sm">从外部数据源同步资产入库</p>
+        <h1 className="font-semibold text-xl">Asset Sync</h1>
+        <p className="text-muted-foreground text-sm">Sync assets from external data sources</p>
       </div>
       <Tabs defaultValue="scopesentry">
         <TabsList>
@@ -72,7 +72,7 @@ function ScopeSentryPanel() {
     api
       .ssStatus()
       .then(setStatus)
-      .catch((e) => toast.error(`读取数据源状态失败：${e.message}`))
+      .catch((e) => toast.error(`Failed to load data source status: ${e.message}`))
       .finally(() => setLoadingStatus(false));
   }, []);
 
@@ -90,7 +90,7 @@ function ScopeSentryPanel() {
       ) : (
         <Card>
           <CardContent className="py-8 text-center text-muted-foreground text-sm">
-            数据源就绪后即可选择项目 / 任务进行同步。
+            Select a project or task to sync once the data source is ready.
           </CardContent>
         </Card>
       )}
@@ -121,25 +121,25 @@ function DataSourceCard({
     setBusy(true);
     try {
       await api.ssDatasource({});
-      toast.success("已创建 ScopeSentry 数据源，请填写地址与密钥");
+      toast.success("Created ScopeSentry source; fill in URL and key");
       onChanged();
     } catch (e) {
-      toast.error(`创建失败：${(e as Error).message}`);
+      toast.error(`Create failed: ${(e as Error).message}`);
     } finally {
       setBusy(false);
     }
   };
 
   const save = async () => {
-    if (!url.trim()) return toast.error("请填写 MCP 地址");
+    if (!url.trim()) return toast.error("Please enter MCP URL");
     setBusy(true);
     try {
       const r = await api.ssDatasource({ url: url.trim(), api_key: apiKey.trim() });
-      toast.success(r.enabled ? "已保存并启用数据源" : "已保存（尚未满足启用条件）");
+      toast.success(r.enabled ? "Data source saved and enabled" : "Saved (prerequisites not met yet)");
       setApiKey("");
       onChanged();
     } catch (e) {
-      toast.error(`保存失败：${(e as Error).message}`);
+      toast.error(`Save failed: ${(e as Error).message}`);
     } finally {
       setBusy(false);
     }
@@ -149,40 +149,40 @@ function DataSourceCard({
     <Card>
       <CardHeader className="flex flex-row items-center justify-between">
         <CardTitle className="flex items-center gap-2 text-base">
-          <PlugZapIcon className="size-4" /> 数据源状态
+          <PlugZapIcon className="size-4" /> Data Source Status
           <StatusBadge status={status} loading={loading} />
         </CardTitle>
         <Button variant="ghost" size="sm" onClick={onChanged} disabled={loading}>
-          <RefreshCwIcon className={loading ? "size-4 animate-spin" : "size-4"} /> 刷新
+          <RefreshCwIcon className={loading ? "size-4 animate-spin" : "size-4"} /> Refresh
         </Button>
       </CardHeader>
       <CardContent className="space-y-3">
         {!status?.exists ? (
           <div className="flex items-center justify-between gap-4">
             <p className="text-muted-foreground text-sm">
-              尚未创建 ScopeSentry 数据源。创建后会新增一个占位 MCP（地址/密钥为空、未启用）。
+              No ScopeSentry source yet. Creating adds a placeholder MCP server (blank URL/key, disabled).
             </p>
             <Button onClick={create} disabled={busy}>
-              创建数据源
+              Create Data Source
             </Button>
           </div>
         ) : (
           <>
             {!status.configured && (
               <p className="text-amber-600 text-sm dark:text-amber-500">
-                数据源已创建但未配置，请填写 MCP 地址与 API Key 后启用。
+                Source created but not configured. Enter MCP URL and API key to enable.
               </p>
             )}
             {status.configured && !status.enabled && (
-              <p className="text-amber-600 text-sm dark:text-amber-500">数据源已配置但未启用，保存后将自动启用。</p>
+              <p className="text-amber-600 text-sm dark:text-amber-500">Source configured but disabled; saving enables it automatically.</p>
             )}
             <div className="grid gap-3 md:grid-cols-2">
               <div className="space-y-1.5">
-                <Label>MCP 地址</Label>
-                <Input placeholder="http://<主机>:8082/mcp" value={url} onChange={(e) => setUrl(e.target.value)} />
+                <Label>MCP URL</Label>
+                <Input placeholder="http://<host>:8082/mcp" value={url} onChange={(e) => setUrl(e.target.value)} />
               </div>
               <div className="space-y-1.5">
-                <Label>API Key（X-API-Key，留空保留原值）</Label>
+                <Label>API Key (X-API-Key; blank keeps existing)</Label>
                 <Input
                   type="password"
                   placeholder="ssk_..."
@@ -193,10 +193,10 @@ function DataSourceCard({
             </div>
             <div className="flex items-center gap-2">
               <Button onClick={save} disabled={busy}>
-                保存并启用
+                Save & Enable
               </Button>
               {status.enabled && status.tools.length > 0 && (
-                <span className="text-muted-foreground text-xs">已发现 {status.tools.length} 个工具</span>
+                <span className="text-muted-foreground text-xs">Discovered {status.tools.length} tool(s)</span>
               )}
             </div>
           </>
@@ -207,19 +207,19 @@ function DataSourceCard({
 }
 
 function StatusBadge({ status, loading }: { status: SSStatus | null; loading: boolean }) {
-  if (loading || !status) return <Badge variant="secondary">检测中…</Badge>;
-  if (!status.exists) return <Badge variant="destructive">未创建</Badge>;
-  if (!status.configured) return <Badge variant="outline">未配置</Badge>;
-  if (!status.enabled) return <Badge variant="outline">未启用</Badge>;
+  if (loading || !status) return <Badge variant="secondary">Detecting…</Badge>;
+  if (!status.exists) return <Badge variant="destructive">Not created</Badge>;
+  if (!status.configured) return <Badge variant="outline">Not configured</Badge>;
+  if (!status.enabled) return <Badge variant="outline">Disabled</Badge>;
   if (status.reachable)
     return (
       <Badge className="bg-emerald-600 hover:bg-emerald-600">
-        <CheckCircle2Icon className="mr-1 size-3" /> 已连接
+        <CheckCircle2Icon className="mr-1 size-3" /> Connected
       </Badge>
     );
   return (
     <Badge variant="destructive">
-      <AlertCircleIcon className="mr-1 size-3" /> 不可达
+      <AlertCircleIcon className="mr-1 size-3" /> Unreachable
     </Badge>
   );
 }
@@ -252,7 +252,7 @@ function SyncWorkbench() {
       dimension === "project"
         ? api.ssProjects(page, 50, search).then((r) => setProjects(r.projects))
         : api.ssTasks(page, 50, search).then(setTasks);
-    fn.catch((e) => toast.error(`加载列表失败：${e.message}`)).finally(() => setLoading(false));
+    fn.catch((e) => toast.error(`Failed to load list: ${e.message}`)).finally(() => setLoading(false));
   }, [dimension, page, search]);
 
   React.useEffect(() => {
@@ -277,8 +277,8 @@ function SyncWorkbench() {
   const chosenTypes = ASSET_TYPES.filter((t) => assetTypes[t.key]).map((t) => t.key);
 
   const runSync = async () => {
-    if (selected.size === 0) return toast.error(`请至少选择一个${dimension === "project" ? "项目" : "任务"}`);
-    if (chosenTypes.length === 0) return toast.error("请至少选择一种资产类型");
+    if (selected.size === 0) return toast.error(`Select at least one ${dimension === "project" ? "project" : "task"}`);
+    if (chosenTypes.length === 0) return toast.error("Select at least one asset type");
     setSyncing(true);
     setResult(null);
     try {
@@ -290,9 +290,9 @@ function SyncWorkbench() {
       });
       setResult(r);
       const total = Object.values(r.synced ?? {}).reduce((a, b) => a + b, 0);
-      toast.success(`同步完成，共入库 ${total} 条资产`);
+      toast.success(`Sync complete; imported ${total} asset(s)`);
     } catch (e) {
-      toast.error(`同步失败：${(e as Error).message}`);
+      toast.error(`Sync failed: ${(e as Error).message}`);
     } finally {
       setSyncing(false);
     }
@@ -303,7 +303,7 @@ function SyncWorkbench() {
       return (
         <TableRow>
           <TableCell colSpan={4} className="py-8 text-center text-muted-foreground text-sm">
-            加载中…
+            Loading…
           </TableCell>
         </TableRow>
       );
@@ -312,7 +312,7 @@ function SyncWorkbench() {
       return (
         <TableRow>
           <TableCell colSpan={4} className="py-8 text-center text-muted-foreground text-sm">
-            无数据
+            No data
           </TableCell>
         </TableRow>
       );
@@ -348,7 +348,7 @@ function SyncWorkbench() {
   return (
     <Card>
       <CardHeader>
-        <CardTitle className="text-base">选择数据同步</CardTitle>
+        <CardTitle className="text-base">Select data sync</CardTitle>
       </CardHeader>
       <CardContent className="space-y-4">
         {/* 维度切换 */}
@@ -360,14 +360,14 @@ function SyncWorkbench() {
           }}
         >
           <TabsList>
-            <TabsTrigger value="project">项目维度</TabsTrigger>
-            <TabsTrigger value="task">任务维度</TabsTrigger>
+            <TabsTrigger value="project">By Project</TabsTrigger>
+            <TabsTrigger value="task">By Task</TabsTrigger>
           </TabsList>
         </Tabs>
 
         {/* 资产类型 + 选项 */}
         <div className="flex flex-wrap items-center gap-4">
-          <span className="font-medium text-sm">同步资产：</span>
+          <span className="font-medium text-sm">Sync assets: </span>
           {ASSET_TYPES.map((t) => (
             <label key={t.key} htmlFor={`at-${t.key}`} className="flex items-center gap-1.5 text-sm">
               <Checkbox
@@ -381,7 +381,7 @@ function SyncWorkbench() {
           {dimension === "project" && (
             <label htmlFor="create-company" className="flex items-center gap-1.5 text-sm">
               <Checkbox id="create-company" checked={createCompany} onCheckedChange={(c) => setCreateCompany(!!c)} />
-              按项目建立企业并写入资产范围
+              Create companies by project and populate asset scope
             </label>
           )}
         </div>
@@ -392,7 +392,7 @@ function SyncWorkbench() {
             <SearchIcon className="absolute top-1/2 left-2 size-4 -translate-y-1/2 text-muted-foreground" />
             <Input
               className="pl-8"
-              placeholder={dimension === "project" ? "搜索项目名" : "搜索任务名"}
+              placeholder={dimension === "project" ? "Search project name" : "Search task name"}
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               onKeyDown={(e) => {
@@ -407,9 +407,9 @@ function SyncWorkbench() {
             <RefreshCwIcon className={loading ? "size-4 animate-spin" : "size-4"} />
           </Button>
           <div className="flex-1" />
-          <span className="text-muted-foreground text-xs">已选 {selected.size}</span>
+          <span className="text-muted-foreground text-xs">{selected.size} selected</span>
           <Button onClick={runSync} disabled={syncing || selected.size === 0}>
-            <DownloadIcon className={syncing ? "size-4 animate-pulse" : "size-4"} /> 同步选中
+            <DownloadIcon className={syncing ? "size-4 animate-pulse" : "size-4"} /> Sync Selected
           </Button>
         </div>
 
@@ -421,16 +421,16 @@ function SyncWorkbench() {
                 <TableHead className="w-10">
                   <Checkbox checked={rows.length > 0 && selected.size === rows.length} onCheckedChange={toggleAll} />
                 </TableHead>
-                <TableHead>{dimension === "project" ? "项目名" : "任务名"}</TableHead>
+                <TableHead>{dimension === "project" ? "Project Name" : "Task Name"}</TableHead>
                 {dimension === "project" ? (
                   <>
-                    <TableHead>标签</TableHead>
-                    <TableHead className="text-right">资产数</TableHead>
+                    <TableHead>Label</TableHead>
+                    <TableHead className="text-right">Assets</TableHead>
                   </>
                 ) : (
                   <>
-                    <TableHead>状态</TableHead>
-                    <TableHead>时间</TableHead>
+                    <TableHead>Status</TableHead>
+                    <TableHead>Time</TableHead>
                   </>
                 )}
               </TableRow>
@@ -442,16 +442,16 @@ function SyncWorkbench() {
         {/* 分页 */}
         <div className="flex items-center justify-end gap-2">
           <Button variant="outline" size="sm" disabled={page <= 1 || loading} onClick={() => setPage((p) => p - 1)}>
-            上一页
+            Prev
           </Button>
-          <span className="text-muted-foreground text-xs">第 {page} 页</span>
+          <span className="text-muted-foreground text-xs">Page {page}</span>
           <Button
             variant="outline"
             size="sm"
             disabled={rows.length < 50 || loading}
             onClick={() => setPage((p) => p + 1)}
           >
-            下一页
+            Next
           </Button>
         </div>
 
@@ -464,7 +464,7 @@ function SyncWorkbench() {
 
 function SyncResult({ result }: { result: Awaited<ReturnType<typeof api.ssSync>> }) {
   const synced = result.synced ?? {};
-  const labels: Record<string, string> = { subdomain: "子域名", service: "服务", app: "App", ip: "IP" };
+  const labels: Record<string, string> = { subdomain: "Subdomain", service: "Service", app: "App", ip: "IP" };
   return (
     <div className="space-y-2 rounded-md border bg-muted/40 p-3 text-sm">
       <div className="flex flex-wrap gap-3">
@@ -475,7 +475,7 @@ function SyncResult({ result }: { result: Awaited<ReturnType<typeof api.ssSync>>
         ))}
       </div>
       {result.companies && result.companies.length > 0 && (
-        <p className="text-muted-foreground">新建/更新企业：{result.companies.join("、")}</p>
+        <p className="text-muted-foreground">New/UpdateCompany：{result.companies.join("、")}</p>
       )}
       {result.warnings && result.warnings.length > 0 && (
         <ul className="list-inside list-disc text-amber-600 dark:text-amber-500">
@@ -489,7 +489,7 @@ function SyncResult({ result }: { result: Awaited<ReturnType<typeof api.ssSync>>
           {result.errors.slice(0, 20).map((em) => (
             <li key={em}>{em}</li>
           ))}
-          {result.errors.length > 20 && <li>…共 {result.errors.length} 条错误</li>}
+          {result.errors.length > 20 && <li>…{result.errors.length} error(s) total</li>}
         </ul>
       )}
     </div>
@@ -508,7 +508,7 @@ function FofaPanel() {
     api
       .fofaStatus()
       .then(setStatus)
-      .catch((e) => toast.error(`读取 FOFA 状态失败：${e.message}`))
+      .catch((e) => toast.error(`Failed to load FOFA status: ${e.message}`))
       .finally(() => setLoadingStatus(false));
   }, []);
 
@@ -524,7 +524,7 @@ function FofaPanel() {
       ) : (
         <Card>
           <CardContent className="py-8 text-center text-muted-foreground text-sm">
-            填写并保存 FOFA 账号（Email 可选，API Key 必填）后即可查询并导入资产。
+            Save a FOFA account (email optional, API key required) to query and import assets.
           </CardContent>
         </Card>
       )}
@@ -534,17 +534,17 @@ function FofaPanel() {
 }
 
 function FofaStatusBadge({ status, loading }: { status: FofaStatus | null; loading: boolean }) {
-  if (loading || !status) return <Badge variant="secondary">检测中…</Badge>;
-  if (!status.configured) return <Badge variant="outline">未配置</Badge>;
+  if (loading || !status) return <Badge variant="secondary">Detecting…</Badge>;
+  if (!status.configured) return <Badge variant="outline">Not configured</Badge>;
   if (status.reachable)
     return (
       <Badge className="bg-emerald-600 hover:bg-emerald-600">
-        <CheckCircle2Icon className="mr-1 size-3" /> 已连接
+        <CheckCircle2Icon className="mr-1 size-3" /> Connected
       </Badge>
     );
   return (
     <Badge variant="destructive">
-      <AlertCircleIcon className="mr-1 size-3" /> 不可达
+      <AlertCircleIcon className="mr-1 size-3" /> Unreachable
     </Badge>
   );
 }
@@ -570,11 +570,11 @@ function FofaDataSourceCard({
     setBusy(true);
     try {
       const r = await api.fofaDatasource({ email: email.trim(), key: apiKey.trim() });
-      toast.success(r.configured ? "已保存 FOFA 账号" : "已保存（尚未填写 API Key）");
+      toast.success(r.configured ? "FOFA account saved" : "Saved (API Key not set yet)");
       setApiKey("");
       onChanged();
     } catch (e) {
-      toast.error(`保存失败：${(e as Error).message}`);
+      toast.error(`Save failed: ${(e as Error).message}`);
     } finally {
       setBusy(false);
     }
@@ -584,21 +584,21 @@ function FofaDataSourceCard({
     <Card>
       <CardHeader className="flex flex-row items-center justify-between">
         <CardTitle className="flex items-center gap-2 text-base">
-          <PlugZapIcon className="size-4" /> FOFA 账号
+          <PlugZapIcon className="size-4" /> FOFA Account
           <FofaStatusBadge status={status} loading={loading} />
         </CardTitle>
         <Button variant="ghost" size="sm" onClick={onChanged} disabled={loading}>
-          <RefreshCwIcon className={loading ? "size-4 animate-spin" : "size-4"} /> 刷新
+          <RefreshCwIcon className={loading ? "size-4 animate-spin" : "size-4"} /> Refresh
         </Button>
       </CardHeader>
       <CardContent className="space-y-3">
         <div className="grid gap-3 md:grid-cols-2">
           <div className="space-y-1.5">
-            <Label>Email（账号，可留空仅用 Key）</Label>
+            <Label>Email (optional; leave blank to use Key only)</Label>
             <Input placeholder="you@example.com" value={email} onChange={(e) => setEmail(e.target.value)} />
           </div>
           <div className="space-y-1.5">
-            <Label>API Key（留空保留原值）</Label>
+            <Label>API Key (blank keeps existing)</Label>
             <Input
               type="password"
               placeholder="FOFA API Key"
@@ -609,10 +609,10 @@ function FofaDataSourceCard({
         </div>
         <div className="flex items-center gap-2">
           <Button onClick={save} disabled={busy}>
-            保存
+            Save
           </Button>
           <span className="text-muted-foreground text-xs">
-            凭据存于本地数据库，密钥不会回显；FOFA 调用走系统全局代理（若已配置）。
+            Credentials are stored locally and never echoed; FOFA uses the global proxy if configured.
           </span>
         </div>
       </CardContent>
@@ -633,23 +633,23 @@ function FofaWorkbench({ onImported }: { onImported?: () => void }) {
   const sizeNum = Math.max(1, Math.min(5000, Math.floor(Number(size) || 100)));
 
   const preview = async () => {
-    if (!query.trim()) return toast.error("请填写 FOFA 查询语句");
+    if (!query.trim()) return toast.error("Please enter a FOFA query");
     setPreviewing(true);
     setResult(null);
     try {
       const r = await api.fofaQuery({ query: query.trim(), size: Math.min(sizeNum, 100) });
       setRows(r.rows);
       setTotal(r.total);
-      toast.success(`命中约 ${r.total} 条，预览 ${r.rows.length} 条`);
+      toast.success(`Matched ~${r.total}, previewing ${r.rows.length}`);
     } catch (e) {
-      toast.error(`查询失败：${(e as Error).message}`);
+      toast.error(`Query failed: ${(e as Error).message}`);
     } finally {
       setPreviewing(false);
     }
   };
 
   const runSync = async () => {
-    if (!query.trim()) return toast.error("请填写 FOFA 查询语句");
+    if (!query.trim()) return toast.error("Please enter a FOFA query");
     setSyncing(true);
     setResult(null);
     try {
@@ -660,10 +660,10 @@ function FofaWorkbench({ onImported }: { onImported?: () => void }) {
       });
       setResult(r);
       const cname = r.collection?.name || collectionName.trim() || query.trim();
-      toast.success(`已导入 ${r.imported ?? 0} 条资产，归入合集「${cname}」`);
+      toast.success(`Imported ${r.imported ?? 0} asset(s) into collection "${cname}"`);
       onImported?.();
     } catch (e) {
-      toast.error(`导入失败：${(e as Error).message}`);
+      toast.error(`Import failed: ${(e as Error).message}`);
     } finally {
       setSyncing(false);
     }
@@ -672,46 +672,46 @@ function FofaWorkbench({ onImported }: { onImported?: () => void }) {
   return (
     <Card>
       <CardHeader>
-        <CardTitle className="text-base">FOFA 查询与导入</CardTitle>
+        <CardTitle className="text-base">FOFA Query & Import</CardTitle>
       </CardHeader>
       <CardContent className="space-y-4">
         <div className="space-y-1.5">
-          <Label htmlFor="fofa-query">查询语句（FOFA 语法）</Label>
+          <Label htmlFor="fofa-query">Query (FOFA syntax)</Label>
           <Textarea
             id="fofa-query"
             className="min-h-20 font-mono text-sm"
-            placeholder={'domain="example.com"\nip="1.2.3.4/24"\ntitle="后台" && country="CN"'}
+            placeholder={'domain="example.com"\nip="1.2.3.4/24"\ntitle="Admin" && country="US"'}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
           />
           <p className="text-muted-foreground text-xs">
-            用 FOFA 语法检索；预览最多 100 条，导入最多 {sizeNum} 条（上限 5000）。导入的资产会归入一个「合集」，新建任务时可选它为测试目标。
+            Search with FOFA syntax; preview up to 100, import up to {sizeNum} (max 5000). Imported assets go into a collection usable as task targets.
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-4">
           <div className="flex items-center gap-2">
             <Label htmlFor="fofa-size" className="text-sm">
-              数量上限
+              Limit
             </Label>
             <Input id="fofa-size" className="w-24" value={size} onChange={(e) => setSize(e.target.value)} />
           </div>
           <div className="flex min-w-60 flex-1 items-center gap-2">
             <Label htmlFor="fofa-collection" className="whitespace-nowrap text-sm">
-              合集名
+              Collection Name
             </Label>
             <Input
               id="fofa-collection"
-              placeholder="默认用查询语法命名"
+              placeholder="Defaults to query text"
               value={collectionName}
               onChange={(e) => setCollectionName(e.target.value)}
             />
           </div>
           <Button variant="outline" onClick={preview} disabled={previewing || syncing}>
-            <SearchIcon className={previewing ? "size-4 animate-pulse" : "size-4"} /> 预览
+            <SearchIcon className={previewing ? "size-4 animate-pulse" : "size-4"} /> Preview
           </Button>
           <Button onClick={runSync} disabled={syncing || previewing}>
-            <DownloadIcon className={syncing ? "size-4 animate-pulse" : "size-4"} /> 导入资产
+            <DownloadIcon className={syncing ? "size-4 animate-pulse" : "size-4"} /> Import Assets
           </Button>
         </div>
 
@@ -722,9 +722,9 @@ function FofaWorkbench({ onImported }: { onImported?: () => void }) {
                 <TableRow>
                   <TableHead>Host</TableHead>
                   <TableHead>IP</TableHead>
-                  <TableHead>端口</TableHead>
-                  <TableHead>协议</TableHead>
-                  <TableHead>标题</TableHead>
+                  <TableHead>Port</TableHead>
+                  <TableHead>Protocol</TableHead>
+                  <TableHead>Title</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -745,7 +745,7 @@ function FofaWorkbench({ onImported }: { onImported?: () => void }) {
         )}
         {total != null && (
           <p className="text-muted-foreground text-xs">
-            FOFA 命中约 {total} 条（预览展示前 {rows.length} 条）。
+            FOFA matched ~{total} (previewing first {rows.length}).
           </p>
         )}
 
@@ -757,11 +757,11 @@ function FofaWorkbench({ onImported }: { onImported?: () => void }) {
 
 function FofaResult({ result }: { result: Awaited<ReturnType<typeof api.fofaSync>> }) {
   const synced = result.synced ?? {};
-  const labels: Record<string, string> = { service: "服务", ip: "IP", subdomain: "子域名", domain: "根域名" };
+  const labels: Record<string, string> = { service: "Service", ip: "IP", subdomain: "Subdomain", domain: "Root Domain" };
   return (
     <div className="space-y-2 rounded-md border bg-muted/40 p-3 text-sm">
       <div className="flex flex-wrap items-center gap-3">
-        <Badge variant="secondary">导入 {result.imported ?? 0} 条</Badge>
+        <Badge variant="secondary">Imported {result.imported ?? 0}</Badge>
         {Object.entries(synced).map(([k, v]) => (
           <Badge key={k} variant="outline">
             {labels[k] ?? k}: {v}
@@ -769,13 +769,13 @@ function FofaResult({ result }: { result: Awaited<ReturnType<typeof api.fofaSync
         ))}
         {result.truncated && (
           <Badge variant="outline" className="text-amber-600">
-            已达上限截断
+            Truncated at limit
           </Badge>
         )}
       </div>
       {result.collection && (
         <p className="text-muted-foreground">
-          已归入合集「{result.collection.name}」（{result.collection.members} 个资产）· 新建任务时可在「关联资产合集」里选它为目标
+          Saved to collection "{result.collection.name}" ({result.collection.members} assets) · selectable when creating a task
         </p>
       )}
       {result.warnings && result.warnings.length > 0 && (
@@ -790,7 +790,7 @@ function FofaResult({ result }: { result: Awaited<ReturnType<typeof api.fofaSync
           {result.errors.slice(0, 20).map((em) => (
             <li key={em}>{em}</li>
           ))}
-          {result.errors.length > 20 && <li>…共 {result.errors.length} 条错误</li>}
+          {result.errors.length > 20 && <li>…{result.errors.length} error(s) total</li>}
         </ul>
       )}
     </div>
@@ -806,7 +806,7 @@ function FofaCollections({ reloadKey }: { reloadKey: number }) {
     api
       .collections()
       .then(setCols)
-      .catch((e) => toast.error(`读取合集失败：${e.message}`))
+      .catch((e) => toast.error(`Failed to load collections: ${e.message}`))
       .finally(() => setLoading(false));
   }, []);
 
@@ -815,37 +815,37 @@ function FofaCollections({ reloadKey }: { reloadKey: number }) {
   }, [load, reloadKey]);
 
   const remove = async (c: Collection) => {
-    if (!confirm(`删除合集「${c.name}」？仅删除该分组与引用它的任务目标，不删除资产本身。`)) return;
+    if (!confirm(`Delete collection "${c.name}"? Only removes the group and task references, not the assets.`)) return;
     try {
       await api.deleteCollection(c.id);
-      toast.success("已删除合集");
+      toast.success("Collection deleted");
       load();
     } catch (e) {
-      toast.error(`删除失败：${(e as Error).message}`);
+      toast.error(`Delete failed: ${(e as Error).message}`);
     }
   };
 
   return (
     <Card>
       <CardHeader className="flex flex-row items-center justify-between">
-        <CardTitle className="text-base">资产合集</CardTitle>
+        <CardTitle className="text-base">Asset Collections</CardTitle>
         <Button variant="ghost" size="sm" onClick={load} disabled={loading}>
-          <RefreshCwIcon className={loading ? "size-4 animate-spin" : "size-4"} /> 刷新
+          <RefreshCwIcon className={loading ? "size-4 animate-spin" : "size-4"} /> Refresh
         </Button>
       </CardHeader>
       <CardContent>
         {cols.length === 0 ? (
           <p className="py-4 text-center text-muted-foreground text-sm">
-            还没有合集。用上方 FOFA 查询并导入后，会生成一个以查询命名的合集，可在新建任务时选为测试目标。
+            No collections yet. Query and import from FOFA above to create one.
           </p>
         ) : (
           <div className="rounded-md border">
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead>名称</TableHead>
-                  <TableHead>查询</TableHead>
-                  <TableHead className="text-right">资产数</TableHead>
+                  <TableHead>Name</TableHead>
+                  <TableHead>Query</TableHead>
+                  <TableHead className="text-right">Assets</TableHead>
                   <TableHead className="w-16" />
                 </TableRow>
               </TableHeader>
@@ -859,7 +859,7 @@ function FofaCollections({ reloadKey }: { reloadKey: number }) {
                     <TableCell className="text-right">{c.member_count}</TableCell>
                     <TableCell className="text-right">
                       <Button variant="ghost" size="sm" onClick={() => remove(c)}>
-                        删除
+                        Delete
                       </Button>
                     </TableCell>
                   </TableRow>

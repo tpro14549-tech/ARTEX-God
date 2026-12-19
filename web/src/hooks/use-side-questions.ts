@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { toast } from "sonner";
+import { useTranslation } from "@/lib/locale-provider";
 
 import { sseUrl } from "@/lib/api";
 import { isBtwCommand, type SideExchange, type SideHistory, sideAPI } from "@/lib/side-questions";
@@ -23,6 +24,7 @@ function merge(old: SideExchange[], incoming: SideExchange[]) {
 }
 
 export function useSideQuestions(parent: string | null) {
+  const { t } = useTranslation();
   const [stateParent, setStateParent] = useState(parent);
   const current = stateParent === parent;
   const [open, setOpen] = useState(false);
@@ -138,7 +140,7 @@ export function useSideQuestions(parent: string | null) {
         restoreFailedDraft([item]);
         if (item.status !== "running") stream.close();
       } catch {
-        setError("旁路数据解析失败，请重新打开面板");
+        setError(t("side_questions.error_parse_failed"));
       }
     });
     stream.addEventListener("cleared", () => {
@@ -146,7 +148,7 @@ export function useSideQuestions(parent: string | null) {
       if (version === epoch.current) setItems([]);
     });
     return () => stream.close();
-  }, [runningID, streamEpoch, restoreFailedDraft]);
+  }, [runningID, streamEpoch, restoreFailedDraft, t]);
 
   const ask = async (input: string) => {
     const question = input.trim();

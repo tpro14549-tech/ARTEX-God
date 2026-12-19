@@ -36,7 +36,7 @@ func (s *Server) attachTaskAssets(w http.ResponseWriter, r *http.Request) {
 	if err := decode(r, &request); err != nil {
 		var tooLarge *http.MaxBytesError
 		if errors.As(err, &tooLarge) {
-			writeErr(w, http.StatusRequestEntityTooLarge, "请求正文过大")
+			writeErrLoc(w, r, http.StatusRequestEntityTooLarge, "request_body_too_large")
 		} else {
 			writeErr(w, http.StatusBadRequest, err.Error())
 		}
@@ -45,7 +45,7 @@ func (s *Server) attachTaskAssets(w http.ResponseWriter, r *http.Request) {
 	request.SourceSummary = strings.TrimSpace(request.SourceSummary)
 	taskID, _ := parseTaskID(task.ID)
 	if request.Scope != nil && len(request.AssetIDs) > 0 {
-		writeErr(w, http.StatusBadRequest, "scope 与 asset_ids 不能同时提交")
+		writeErrLoc(w, r, http.StatusBadRequest, "scope_asset_ids_mutually_exclusive")
 		return
 	}
 	if request.Scope != nil {

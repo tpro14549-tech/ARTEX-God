@@ -5,176 +5,196 @@ import * as React from "react";
 import { SearchIcon } from "lucide-react";
 
 import { Input } from "@/components/ui/input";
+import { type TranslateFn, useTranslation } from "@/lib/locale-provider";
 import { cn } from "@/lib/utils";
 
 // ── DSL autocomplete ──────────────────────────────────────────────────────────
 // Shared by the global asset view (/function/assets) and the per-task 测试资产
 // search, so both search boxes behave and look identical.
 
-const DSL_FIELDS: { name: string; desc: string; ops: { op: string; desc: string }[] }[] = [
+const OP_KEYS: Record<string, string> = {
+  "=": "asset_dsl_search.op_fuzzy",
+  "==": "asset_dsl_search.op_exact",
+  "!=": "asset_dsl_search.op_exclude",
+  ">": "asset_dsl_search.op_gt",
+  ">=": "asset_dsl_search.op_gte",
+  "<": "asset_dsl_search.op_lt",
+  "<=": "asset_dsl_search.op_lte",
+};
+
+const INT_OP_KEYS: Record<string, string> = {
+  "==": "asset_dsl_search.op_eq",
+  "!=": "asset_dsl_search.op_neq",
+  ">": "asset_dsl_search.op_gt",
+  ">=": "asset_dsl_search.op_gte",
+  "<": "asset_dsl_search.op_lt",
+  "<=": "asset_dsl_search.op_lte",
+};
+
+const DSL_FIELDS: { name: string; descKey: string; ops: { op: string; descKey: string }[] }[] = [
   {
     name: "domain",
-    desc: "域名（根域名/子域名/服务域名）",
+    descKey: "asset_dsl_search.field_domain",
     ops: [
-      { op: "=", desc: "模糊匹配" },
-      { op: "==", desc: "精确匹配" },
-      { op: "!=", desc: "排除" },
+      { op: "=", descKey: OP_KEYS["="] },
+      { op: "==", descKey: OP_KEYS["=="] },
+      { op: "!=", descKey: OP_KEYS["!="] },
     ],
   },
   {
     name: "ip",
-    desc: "IPv4/IPv6 地址",
+    descKey: "asset_dsl_search.field_ip",
     ops: [
-      { op: "=", desc: "模糊匹配" },
-      { op: "==", desc: "精确匹配" },
-      { op: "!=", desc: "排除" },
+      { op: "=", descKey: OP_KEYS["="] },
+      { op: "==", descKey: OP_KEYS["=="] },
+      { op: "!=", descKey: OP_KEYS["!="] },
     ],
   },
   {
     name: "url",
-    desc: "完整 URL（服务/接口）",
+    descKey: "asset_dsl_search.field_url",
     ops: [
-      { op: "=", desc: "模糊匹配" },
-      { op: "==", desc: "精确匹配" },
-      { op: "!=", desc: "排除" },
+      { op: "=", descKey: OP_KEYS["="] },
+      { op: "==", descKey: OP_KEYS["=="] },
+      { op: "!=", descKey: OP_KEYS["!="] },
     ],
   },
   {
     name: "root_domain",
-    desc: "根域名",
+    descKey: "asset_dsl_search.field_root_domain",
     ops: [
-      { op: "=", desc: "模糊匹配" },
-      { op: "==", desc: "精确匹配" },
-      { op: "!=", desc: "排除" },
+      { op: "=", descKey: OP_KEYS["="] },
+      { op: "==", descKey: OP_KEYS["=="] },
+      { op: "!=", descKey: OP_KEYS["!="] },
     ],
   },
   {
     name: "page_title",
-    desc: "页面标题（HTTP 服务）",
+    descKey: "asset_dsl_search.field_page_title",
     ops: [
-      { op: "=", desc: "模糊匹配" },
-      { op: "==", desc: "精确匹配" },
-      { op: "!=", desc: "排除" },
+      { op: "=", descKey: OP_KEYS["="] },
+      { op: "==", descKey: OP_KEYS["=="] },
+      { op: "!=", descKey: OP_KEYS["!="] },
     ],
   },
   {
     name: "icp",
-    desc: "ICP 备案号",
+    descKey: "asset_dsl_search.field_icp",
     ops: [
-      { op: "=", desc: "模糊匹配" },
-      { op: "==", desc: "精确匹配" },
-      { op: "!=", desc: "排除" },
+      { op: "=", descKey: OP_KEYS["="] },
+      { op: "==", descKey: OP_KEYS["=="] },
+      { op: "!=", descKey: OP_KEYS["!="] },
     ],
   },
   {
     name: "service_name",
-    desc: "服务名称（非 HTTP 服务）",
+    descKey: "asset_dsl_search.field_service_name",
     ops: [
-      { op: "=", desc: "模糊匹配" },
-      { op: "==", desc: "精确匹配" },
-      { op: "!=", desc: "排除" },
+      { op: "=", descKey: OP_KEYS["="] },
+      { op: "==", descKey: OP_KEYS["=="] },
+      { op: "!=", descKey: OP_KEYS["!="] },
     ],
   },
   {
     name: "app_name",
-    desc: "应用名称",
+    descKey: "asset_dsl_search.field_app_name",
     ops: [
-      { op: "=", desc: "模糊匹配" },
-      { op: "==", desc: "精确匹配" },
-      { op: "!=", desc: "排除" },
+      { op: "=", descKey: OP_KEYS["="] },
+      { op: "==", descKey: OP_KEYS["=="] },
+      { op: "!=", descKey: OP_KEYS["!="] },
     ],
   },
   {
     name: "bundle_id",
-    desc: "应用 Bundle ID",
+    descKey: "asset_dsl_search.field_bundle_id",
     ops: [
-      { op: "=", desc: "模糊匹配" },
-      { op: "==", desc: "精确匹配" },
-      { op: "!=", desc: "排除" },
+      { op: "=", descKey: OP_KEYS["="] },
+      { op: "==", descKey: OP_KEYS["=="] },
+      { op: "!=", descKey: OP_KEYS["!="] },
     ],
   },
   {
     name: "category",
-    desc: "应用分类",
+    descKey: "asset_dsl_search.field_category",
     ops: [
-      { op: "=", desc: "模糊匹配" },
-      { op: "==", desc: "精确匹配" },
-      { op: "!=", desc: "排除" },
+      { op: "=", descKey: OP_KEYS["="] },
+      { op: "==", descKey: OP_KEYS["=="] },
+      { op: "!=", descKey: OP_KEYS["!="] },
     ],
   },
   {
     name: "app_icp",
-    desc: "应用 ICP 备案",
+    descKey: "asset_dsl_search.field_app_icp",
     ops: [
-      { op: "=", desc: "模糊匹配" },
-      { op: "==", desc: "精确匹配" },
-      { op: "!=", desc: "排除" },
+      { op: "=", descKey: OP_KEYS["="] },
+      { op: "==", descKey: OP_KEYS["=="] },
+      { op: "!=", descKey: OP_KEYS["!="] },
     ],
   },
   {
     name: "method",
-    desc: "HTTP 方法 GET/POST/PUT/…",
+    descKey: "asset_dsl_search.field_method",
     ops: [
-      { op: "==", desc: "精确匹配" },
-      { op: "!=", desc: "排除" },
+      { op: "==", descKey: OP_KEYS["=="] },
+      { op: "!=", descKey: OP_KEYS["!="] },
     ],
   },
   {
     name: "service_type",
-    desc: "服务类型：http | other",
+    descKey: "asset_dsl_search.field_service_type",
     ops: [
-      { op: "==", desc: "精确匹配" },
-      { op: "!=", desc: "排除" },
+      { op: "==", descKey: OP_KEYS["=="] },
+      { op: "!=", descKey: OP_KEYS["!="] },
     ],
   },
   {
     name: "record_type",
-    desc: "DNS 解析类型 A/CNAME/MX/…",
+    descKey: "asset_dsl_search.field_record_type",
     ops: [
-      { op: "==", desc: "精确匹配" },
-      { op: "!=", desc: "排除" },
+      { op: "==", descKey: OP_KEYS["=="] },
+      { op: "!=", descKey: OP_KEYS["!="] },
     ],
   },
   {
     name: "technology",
-    desc: "技术指纹（数组字段）",
+    descKey: "asset_dsl_search.field_technology",
     ops: [
-      { op: "=", desc: "模糊匹配" },
-      { op: "==", desc: "精确匹配" },
-      { op: "!=", desc: "排除" },
+      { op: "=", descKey: OP_KEYS["="] },
+      { op: "==", descKey: OP_KEYS["=="] },
+      { op: "!=", descKey: OP_KEYS["!="] },
     ],
   },
   {
     name: "port",
-    desc: "端口号（整数）",
+    descKey: "asset_dsl_search.field_port",
     ops: [
-      { op: "==", desc: "等于" },
-      { op: "!=", desc: "不等于" },
-      { op: ">", desc: "大于" },
-      { op: ">=", desc: "大于等于" },
-      { op: "<", desc: "小于" },
-      { op: "<=", desc: "小于等于" },
+      { op: "==", descKey: INT_OP_KEYS["=="] },
+      { op: "!=", descKey: INT_OP_KEYS["!="] },
+      { op: ">", descKey: INT_OP_KEYS[">"] },
+      { op: ">=", descKey: INT_OP_KEYS[">="] },
+      { op: "<", descKey: INT_OP_KEYS["<"] },
+      { op: "<=", descKey: INT_OP_KEYS["<="] },
     ],
   },
   {
     name: "status_code",
-    desc: "HTTP 状态码（整数）",
+    descKey: "asset_dsl_search.field_status_code",
     ops: [
-      { op: "==", desc: "等于" },
-      { op: "!=", desc: "不等于" },
-      { op: ">", desc: "大于" },
-      { op: ">=", desc: "大于等于" },
-      { op: "<", desc: "小于" },
-      { op: "<=", desc: "小于等于" },
+      { op: "==", descKey: INT_OP_KEYS["=="] },
+      { op: "!=", descKey: INT_OP_KEYS["!="] },
+      { op: ">", descKey: INT_OP_KEYS[">"] },
+      { op: ">=", descKey: INT_OP_KEYS[">="] },
+      { op: "<", descKey: INT_OP_KEYS["<"] },
+      { op: "<=", descKey: INT_OP_KEYS["<="] },
     ],
   },
-  { name: "company_id", desc: "归属企业 ID（整数）", ops: [{ op: "==", desc: "等于" }] },
-  { name: "task_id", desc: "来源任务 ID（整数）", ops: [{ op: "==", desc: "等于" }] },
+  { name: "company_id", descKey: "asset_dsl_search.field_company_id", ops: [{ op: "==", descKey: INT_OP_KEYS["=="] }] },
+  { name: "task_id", descKey: "asset_dsl_search.field_task_id", ops: [{ op: "==", descKey: INT_OP_KEYS["=="] }] },
 ];
 
 const LOGIC_OPS = [
-  { label: "AND", desc: "且（两个条件都满足）" },
-  { label: "OR", desc: "或（满足其中之一）" },
+  { label: "AND", descKey: "asset_dsl_search.logic_and" },
+  { label: "OR", descKey: "asset_dsl_search.logic_or" },
 ];
 
 interface DslSuggestion {
@@ -186,7 +206,7 @@ interface DslSuggestion {
   insertText: string;
 }
 
-function getDslSuggestions(text: string, cursor: number): DslSuggestion[] {
+function getDslSuggestions(text: string, cursor: number, t: TranslateFn): DslSuggestion[] {
   const before = text.slice(0, cursor);
   // Current token: non-whitespace, non-paren run ending at cursor
   const tokenMatch = before.match(/([^\s()]*$)/);
@@ -199,10 +219,10 @@ function getDslSuggestions(text: string, cursor: number): DslSuggestion[] {
   // Complete known field name → suggest operators for that field
   const exactField = DSL_FIELDS.find((f) => f.name === currentToken.toLowerCase());
   if (exactField) {
-    return exactField.ops.map(({ op, desc }) => ({
+    return exactField.ops.map(({ op, descKey }) => ({
       kind: "operator",
       label: `${exactField.name}${op}`,
-      desc,
+      desc: t(descKey),
       replaceStart: tokenStart,
       replaceEnd: cursor,
       insertText: `${exactField.name}${op}`,
@@ -215,10 +235,10 @@ function getDslSuggestions(text: string, cursor: number): DslSuggestion[] {
 
   // Current token is a prefix of AND/OR and follows a complete expression
   if (/^(a|an|and|o|or)$/i.test(currentToken) && afterExpression) {
-    return LOGIC_OPS.filter((l) => l.label.startsWith(currentToken.toUpperCase())).map(({ label, desc }) => ({
+    return LOGIC_OPS.filter((l) => l.label.startsWith(currentToken.toUpperCase())).map(({ label, descKey }) => ({
       kind: "logic",
       label,
-      desc,
+      desc: t(descKey),
       replaceStart: tokenStart,
       replaceEnd: cursor,
       insertText: `${label} `,
@@ -227,10 +247,10 @@ function getDslSuggestions(text: string, cursor: number): DslSuggestion[] {
 
   // No current token, after a complete expression → suggest AND/OR
   if (!currentToken && afterExpression) {
-    return LOGIC_OPS.map(({ label, desc }) => ({
+    return LOGIC_OPS.map(({ label, descKey }) => ({
       kind: "logic",
       label,
-      desc,
+      desc: t(descKey),
       replaceStart: cursor,
       replaceEnd: cursor,
       insertText: `${label} `,
@@ -242,7 +262,7 @@ function getDslSuggestions(text: string, cursor: number): DslSuggestion[] {
   return DSL_FIELDS.filter((f) => f.name.startsWith(prefix)).map((f) => ({
     kind: "field",
     label: f.name,
-    desc: f.desc,
+    desc: t(f.descKey),
     replaceStart: tokenStart,
     replaceEnd: cursor,
     insertText: f.name,
@@ -276,17 +296,21 @@ export function AssetDslSearch({
   error: string;
   count?: number;
 }) {
+  const { t } = useTranslation();
   const inputRef = React.useRef<HTMLInputElement>(null);
   const [suggestions, setSuggestions] = React.useState<DslSuggestion[]>([]);
   const [selIdx, setSelIdx] = React.useState(0);
   const [open, setOpen] = React.useState(false);
 
-  const refresh = React.useCallback((val: string, pos: number) => {
-    const suggs = getDslSuggestions(val, pos);
-    setSuggestions(suggs);
-    setSelIdx(0);
-    setOpen(suggs.length > 0);
-  }, []);
+  const refresh = React.useCallback(
+    (val: string, pos: number) => {
+      const suggs = getDslSuggestions(val, pos, t);
+      setSuggestions(suggs);
+      setSelIdx(0);
+      setOpen(suggs.length > 0);
+    },
+    [t],
+  );
 
   const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const val = e.target.value;
@@ -341,7 +365,7 @@ export function AssetDslSearch({
         <SearchIcon className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
         <Input
           ref={inputRef}
-          placeholder="DSL 搜索：domain=example AND status_code>=400"
+          placeholder={t("asset_dsl_search.placeholder")}
           value={query}
           onChange={handleChange}
           onKeyDown={handleKeyDown}
@@ -375,7 +399,13 @@ export function AssetDslSearch({
       </div>
       {query.trim() && !open && (
         <p className="pl-1 text-[11px] text-muted-foreground">
-          {loading ? "搜索中…" : error ? <span className="text-destructive">{error}</span> : `找到 ${count ?? 0} 条`}
+          {loading ? (
+            t("asset_dsl_search.searching")
+          ) : error ? (
+            <span className="text-destructive">{error}</span>
+          ) : (
+            t("asset_dsl_search.found_count", { count: count ?? 0 })
+          )}
         </p>
       )}
     </div>

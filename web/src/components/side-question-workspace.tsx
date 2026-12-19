@@ -25,24 +25,23 @@ import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/componen
 import { Skeleton } from "@/components/ui/skeleton";
 import { useIsMobile } from "@/hooks/use-mobile";
 import type { SideQuestions } from "@/hooks/use-side-questions";
+import { useTranslation } from "@/lib/locale-provider";
 import { cn } from "@/lib/utils";
 
 type ComposerLayout = "inline" | "stacked";
 
-const preparationLabels = {
-  preparing: "正在准备上下文…",
-  summarizing_history: "正在整理早期旁路问答…",
-  compressing_snapshot: "正在压缩旁路上下文副本…",
-  retrying: "模型上下文超限，正在缩减后重试…",
-  answering: "正在回答…",
-};
-
 export function SideQuestionButton({ side }: { side: SideQuestions }) {
+  const { t } = useTranslation();
   if (!side.enabled) return null;
   return (
-    <Button variant="outline" size="sm" onClick={() => side.setOpen(true)} title="/btw 旁路提问">
+    <Button
+      variant="outline"
+      size="sm"
+      onClick={() => side.setOpen(true)}
+      title={t("side_question_workspace.button_title")}
+    >
       <MessageCircleQuestionIcon data-icon="inline-start" />
-      旁路提问
+      {t("side_question_workspace.button_label")}
     </Button>
   );
 }
@@ -56,6 +55,8 @@ function SidePanel({
   label: string;
   composerLayout: ComposerLayout;
 }) {
+  const { t, locale } = useTranslation();
+  const dateLocale = locale === "zh" ? "zh-CN" : "en-US";
   const inlineComposer = composerLayout === "inline";
   const [confirm, setConfirm] = useState(false);
   const viewport = useRef<HTMLDivElement>(null);
@@ -65,13 +66,29 @@ function SidePanel({
   useEffect(() => {
     if (pinned.current && viewport.current) viewport.current.scrollTop = viewport.current.scrollHeight;
   }, [tail?.answer, tail?.id]);
-  const status = { running: "回答中", completed: "已完成", failed: "失败", cancelled: "已停止", interrupted: "已中断" };
+  const preparationLabels = {
+    preparing: t("side_question_workspace.prep_preparing"),
+    summarizing_history: t("side_question_workspace.prep_summarizing_history"),
+    compressing_snapshot: t("side_question_workspace.prep_compressing_snapshot"),
+    retrying: t("side_question_workspace.prep_retrying"),
+    answering: t("side_question_workspace.prep_answering"),
+  };
+  const status = {
+    running: t("side_question_workspace.status_running"),
+    completed: t("side_question_workspace.status_completed"),
+    failed: t("side_question_workspace.status_failed"),
+    cancelled: t("side_question_workspace.status_cancelled"),
+    interrupted: t("side_question_workspace.status_interrupted"),
+  };
   return (
-    <section className="flex h-full min-h-0 flex-col bg-background" aria-label="旁路提问面板">
+    <section
+      className="flex h-full min-h-0 flex-col bg-background"
+      aria-label={t("side_question_workspace.panel_aria_label")}
+    >
       <div className="flex items-center gap-2 border-b p-3">
         <div className="min-w-0 flex-1">
           <p className="font-medium">
-            旁路提问 <span className="text-muted-foreground">/btw</span>
+            {t("side_question_workspace.button_label")} <span className="text-muted-foreground">/btw</span>
           </p>
           <p className="truncate text-muted-foreground text-xs">{label}</p>
         </div>
@@ -80,11 +97,16 @@ function SidePanel({
           size="icon-sm"
           onClick={() => setConfirm(true)}
           disabled={!side.items.length || side.busy}
-          aria-label="清空旁路历史"
+          aria-label={t("side_question_workspace.clear_aria_label")}
         >
           <Trash2Icon />
         </Button>
-        <Button variant="ghost" size="icon-sm" onClick={() => side.setOpen(false)} aria-label="关闭旁路面板">
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          onClick={() => side.setOpen(false)}
+          aria-label={t("side_question_workspace.close_aria_label")}
+        >
           <XIcon />
         </Button>
       </div>
@@ -92,10 +114,14 @@ function SidePanel({
         {side.snapshot ? (
           <>
             <p>{side.snapshot.model.model}</p>
-            <p>上下文更新于 {new Date(side.snapshot.captured_at).toLocaleString()}</p>
+            <p>
+              {t("side_question_workspace.context_updated_at", {
+                time: new Date(side.snapshot.captured_at).toLocaleString(dateLocale),
+              })}
+            </p>
           </>
         ) : (
-          "主 Agent 首次运行后即可提问"
+          t("side_question_workspace.wait_for_first_run")
         )}
       </div>
       <div
@@ -108,15 +134,15 @@ function SidePanel({
       >
         {side.nextCursor > 0 && (
           <Button variant="ghost" size="sm" onClick={() => void side.load(side.nextCursor)}>
-            加载更早的旁路问答
+            {t("side_question_workspace.load_earlier")}
           </Button>
         )}
         {side.loading && <Skeleton className="h-16 w-full" />}
         {!side.loading && side.items.length === 0 && (
           <Empty>
             <EmptyHeader>
-              <EmptyTitle>随时问一个问题</EmptyTitle>
-              <EmptyDescription>根据当前 Agent 的上下文回答，主任务继续运行。</EmptyDescription>
+              <EmptyTitle>{t("side_question_workspace.empty_title")}</EmptyTitle>
+              <EmptyDescription>{t("side_question_workspace.empty_description")}</EmptyDescription>
             </EmptyHeader>
           </Empty>
         )}
@@ -127,15 +153,17 @@ function SidePanel({
               <div className="flex flex-wrap items-center gap-2 text-muted-foreground text-xs">
                 <Badge variant="secondary">{status[item.status]}</Badge>
                 <span className="truncate">{item.model.model}</span>
-                <time dateTime={item.snapshot_at} title={new Date(item.snapshot_at).toLocaleString()}>
-                  上下文 {new Date(item.snapshot_at).toLocaleTimeString()}
+                <time dateTime={item.snapshot_at} title={new Date(item.snapshot_at).toLocaleString(dateLocale)}>
+                  {t("side_question_workspace.snapshot_time", {
+                    time: new Date(item.snapshot_at).toLocaleTimeString(dateLocale),
+                  })}
                 </time>
               </div>
               {item.context?.estimated_input_tokens != null && (
                 <p className="text-muted-foreground text-xs">
-                  最近 {item.context.recent_exchanges} 组问答原文
-                  {item.context.history_summarized && " · 含早期问答摘要"}
-                  {item.context.snapshot_summarized && " · 使用主上下文摘要"}
+                  {t("side_question_workspace.recent_exchanges", { count: item.context.recent_exchanges })}
+                  {item.context.history_summarized && t("side_question_workspace.history_summarized_suffix")}
+                  {item.context.snapshot_summarized && t("side_question_workspace.snapshot_summarized_suffix")}
                 </p>
               )}
               {item.answer && <Markdown text={item.answer} />}
@@ -163,8 +191,8 @@ function SidePanel({
           <InputGroupTextarea
             rows={1}
             className={cn("overflow-y-auto", inlineComposer ? "max-h-40 min-h-0" : "max-h-36 min-h-9")}
-            aria-label="旁路问题"
-            placeholder="询问当前上下文…"
+            aria-label={t("side_question_workspace.input_aria_label")}
+            placeholder={t("side_question_workspace.input_placeholder")}
             value={side.draft}
             maxLength={4000}
             disabled={side.busy}
@@ -177,14 +205,16 @@ function SidePanel({
             }}
           />
           <InputGroupAddon align={inlineComposer ? "inline-end" : "block-end"}>
-            {!inlineComposer && <span className="text-muted-foreground text-xs">独立问答 · 无工具执行</span>}
+            {!inlineComposer && (
+              <span className="text-muted-foreground text-xs">{t("side_question_workspace.footer_hint")}</span>
+            )}
             {side.running ? (
               <InputGroupButton
                 className="ml-auto"
                 variant="destructive"
                 size="icon-xs"
                 onClick={() => void side.stop()}
-                aria-label="停止旁路回答"
+                aria-label={t("side_question_workspace.stop_aria_label")}
               >
                 <SquareIcon />
               </InputGroupButton>
@@ -195,7 +225,7 @@ function SidePanel({
                 size="icon-xs"
                 onClick={() => void side.ask(side.draft)}
                 disabled={side.busy || !side.draft.trim() || !side.snapshot?.available}
-                aria-label="发送旁路问题"
+                aria-label={t("side_question_workspace.send_aria_label")}
               >
                 <ArrowUpIcon />
               </InputGroupButton>
@@ -204,19 +234,21 @@ function SidePanel({
         </InputGroup>
       </div>
       {inlineComposer && (
-        <div className="shrink-0 truncate px-3 pt-0.5 pb-1 text-muted-foreground text-xs">独立问答 · 无工具执行</div>
+        <div className="shrink-0 truncate px-3 pt-0.5 pb-1 text-muted-foreground text-xs">
+          {t("side_question_workspace.footer_hint")}
+        </div>
       )}
       <AlertDialog open={confirm} onOpenChange={setConfirm}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>清空旁路历史？</AlertDialogTitle>
-            <AlertDialogDescription>
-              删除当前 Agent 的旁路问答，并停止正在生成的旁路回答。主会话和上下文快照会保留。
-            </AlertDialogDescription>
+            <AlertDialogTitle>{t("side_question_workspace.clear_dialog_title")}</AlertDialogTitle>
+            <AlertDialogDescription>{t("side_question_workspace.clear_dialog_description")}</AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel>取消</AlertDialogCancel>
-            <AlertDialogAction onClick={() => void side.clear()}>清空历史</AlertDialogAction>
+            <AlertDialogCancel>{t("side_question_workspace.cancel")}</AlertDialogCancel>
+            <AlertDialogAction onClick={() => void side.clear()}>
+              {t("side_question_workspace.clear_confirm")}
+            </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
@@ -235,6 +267,7 @@ export function SideQuestionWorkspace({
   children: ReactNode;
   composerLayout?: ComposerLayout;
 }) {
+  const { t } = useTranslation();
   const mobile = useIsMobile();
   return (
     <>
@@ -254,8 +287,8 @@ export function SideQuestionWorkspace({
       <Drawer open={mobile && side.open && side.enabled} onOpenChange={side.setOpen}>
         <DrawerContent className="h-[85svh]">
           <DrawerHeader className="sr-only">
-            <DrawerTitle>旁路提问</DrawerTitle>
-            <DrawerDescription>{label} 的独立问答</DrawerDescription>
+            <DrawerTitle>{t("side_question_workspace.button_label")}</DrawerTitle>
+            <DrawerDescription>{t("side_question_workspace.drawer_description", { label })}</DrawerDescription>
           </DrawerHeader>
           <SidePanel side={side} label={label} composerLayout={composerLayout} />
         </DrawerContent>

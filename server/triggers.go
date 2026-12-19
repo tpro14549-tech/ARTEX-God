@@ -56,7 +56,7 @@ func (s *Server) pgCreateTrigger(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if a.Builtin {
-		writeErr(w, 400, "触发器仅支持自定义 agent")
+		writeErrLoc(w, r, 400, "triggers_custom_agent_only")
 		return
 	}
 	var req triggerReq

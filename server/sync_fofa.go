@@ -244,12 +244,12 @@ func (s *Server) syncFofaQuery(w http.ResponseWriter, r *http.Request) {
 	}
 	query := strings.TrimSpace(body.Query)
 	if query == "" {
-		writeErr(w, 400, "query 不能为空")
+		writeErrLoc(w, r, 400, "query_required")
 		return
 	}
 	email, key := s.fofaCreds()
 	if key == "" {
-		writeErr(w, 400, "未配置 FOFA key，请先在上方保存账号")
+		writeErrLoc(w, r, 400, "fofa_key_missing")
 		return
 	}
 	size := body.Size
@@ -296,12 +296,12 @@ func (s *Server) syncFofaRun(w http.ResponseWriter, r *http.Request) {
 	}
 	query := strings.TrimSpace(req.Query)
 	if query == "" {
-		writeErr(w, 400, "query 不能为空")
+		writeErrLoc(w, r, 400, "query_required")
 		return
 	}
 	email, key := s.fofaCreds()
 	if key == "" {
-		writeErr(w, 400, "未配置 FOFA key，请先在上方保存账号")
+		writeErrLoc(w, r, 400, "fofa_key_missing")
 		return
 	}
 	// 合集名默认用查询语法本身。

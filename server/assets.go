@@ -23,7 +23,7 @@ func decodeCompanyMutationRequest(w http.ResponseWriter, r *http.Request, value 
 	if err := json.NewDecoder(r.Body).Decode(value); err != nil {
 		var tooLarge *http.MaxBytesError
 		if errors.As(err, &tooLarge) {
-			writeErr(w, http.StatusRequestEntityTooLarge, "请求正文过大")
+			writeErr(w, http.StatusRequestEntityTooLarge, ErrMsg("request_body_too_large", ""))
 		} else {
 			writeErr(w, http.StatusBadRequest, "invalid JSON: "+err.Error())
 		}
@@ -77,7 +77,7 @@ func (s *Server) companyStore() *db.CompanyStore {
 func (s *Server) listCompanies(w http.ResponseWriter, r *http.Request) {
 	cs := s.companyStore()
 	if cs == nil {
-		writeErr(w, 503, "database unavailable")
+		writeErr(w, 503, ErrMsg("database_unavailable", ""))
 		return
 	}
 	companies, err := cs.ListCompanies()
@@ -95,7 +95,7 @@ func (s *Server) listCompanies(w http.ResponseWriter, r *http.Request) {
 func (s *Server) createCompany(w http.ResponseWriter, r *http.Request) {
 	cs := s.companyStore()
 	if cs == nil {
-		writeErr(w, 503, "database unavailable")
+		writeErr(w, 503, ErrMsg("database_unavailable", ""))
 		return
 	}
 	var req struct {
@@ -108,7 +108,7 @@ func (s *Server) createCompany(w http.ResponseWriter, r *http.Request) {
 	}
 	req.Name = strings.TrimSpace(req.Name)
 	if req.Name == "" {
-		writeErr(w, 400, "name required")
+		writeErr(w, 400, ErrMsg("name_required", ""))
 		return
 	}
 	if err := db.ValidateCompanyScopeInputBounds(req.Scope); err != nil {
@@ -118,7 +118,7 @@ func (s *Server) createCompany(w http.ResponseWriter, r *http.Request) {
 	id, added, skipped, invalid, scopeErrs, err := cs.CreateCompanyWithScope(req.Name, req.Logo, req.Scope, "api")
 	if err != nil {
 		if errors.Is(err, db.ErrCompanyNameConflict) {
-			writeErr(w, http.StatusConflict, "企业名称已存在")
+			writeErr(w, http.StatusConflict, ErrMsg("company_name_exists", ""))
 			return
 		}
 		var validationErr *db.CompanyScopeValidationError
@@ -149,12 +149,12 @@ func (s *Server) createCompany(w http.ResponseWriter, r *http.Request) {
 func (s *Server) getCompany(w http.ResponseWriter, r *http.Request) {
 	cs := s.companyStore()
 	if cs == nil {
-		writeErr(w, 503, "database unavailable")
+		writeErr(w, 503, ErrMsg("database_unavailable", ""))
 		return
 	}
 	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	if err != nil {
-		writeErr(w, 400, "invalid id")
+		writeErr(w, 400, ErrMsg("invalid_id", ""))
 		return
 	}
 	c, err := cs.GetCompany(id)
@@ -163,7 +163,7 @@ func (s *Server) getCompany(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if c == nil {
-		writeErr(w, 404, "company not found")
+		writeErr(w, 404, ErrMsg("company_not_found", ""))
 		return
 	}
 	scope, err := cs.GetScope(id)
@@ -181,12 +181,12 @@ func (s *Server) getCompany(w http.ResponseWriter, r *http.Request) {
 func (s *Server) addCompanyScope(w http.ResponseWriter, r *http.Request) {
 	cs := s.companyStore()
 	if cs == nil {
-		writeErr(w, 503, "database unavailable")
+		writeErr(w, 503, ErrMsg("database_unavailable", ""))
 		return
 	}
 	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	if err != nil {
-		writeErr(w, 400, "invalid company id")
+		writeErr(w, 400, ErrMsg("invalid_company_id", ""))
 		return
 	}
 	var req struct {
@@ -247,12 +247,12 @@ func (s *Server) addCompanyScope(w http.ResponseWriter, r *http.Request) {
 func (s *Server) deleteCompany(w http.ResponseWriter, r *http.Request) {
 	cs := s.companyStore()
 	if cs == nil {
-		writeErr(w, 503, "database unavailable")
+		writeErr(w, 503, ErrMsg("database_unavailable", ""))
 		return
 	}
 	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	if err != nil {
-		writeErr(w, 400, "invalid id")
+		writeErr(w, 400, ErrMsg("invalid_id", ""))
 		return
 	}
 	var req struct {
@@ -297,7 +297,7 @@ func (s *Server) deleteCompany(w http.ResponseWriter, r *http.Request) {
 func (s *Server) reattribute(w http.ResponseWriter, r *http.Request) {
 	cs := s.companyStore()
 	if cs == nil {
-		writeErr(w, 503, "database unavailable")
+		writeErr(w, 503, ErrMsg("database_unavailable", ""))
 		return
 	}
 	if err := cs.RecomputeAttribution(); err != nil {
@@ -319,7 +319,7 @@ const (
 func (s *Server) listAssets(w http.ResponseWriter, r *http.Request) {
 	as := s.assetStore()
 	if as == nil {
-		writeErr(w, 503, "database unavailable")
+		writeErr(w, 503, ErrMsg("database_unavailable", ""))
 		return
 	}
 	q := r.URL.Query()
@@ -396,7 +396,7 @@ func (s *Server) listAssets(w http.ResponseWriter, r *http.Request) {
 func (s *Server) assetCounts(w http.ResponseWriter, r *http.Request) {
 	as := s.assetStore()
 	if as == nil {
-		writeErr(w, 503, "database unavailable")
+		writeErr(w, 503, ErrMsg("database_unavailable", ""))
 		return
 	}
 	var counts map[string]int
@@ -420,7 +420,7 @@ func (s *Server) assetCounts(w http.ResponseWriter, r *http.Request) {
 func (s *Server) deleteAssets(w http.ResponseWriter, r *http.Request) {
 	as := s.assetStore()
 	if as == nil {
-		writeErr(w, 503, "database unavailable")
+		writeErr(w, 503, ErrMsg("database_unavailable", ""))
 		return
 	}
 	var req struct {
@@ -449,7 +449,7 @@ func (s *Server) deleteAssets(w http.ResponseWriter, r *http.Request) {
 func (s *Server) insertAssets(w http.ResponseWriter, r *http.Request) {
 	as := s.assetStore()
 	if as == nil {
-		writeErr(w, 503, "database unavailable")
+		writeErr(w, 503, ErrMsg("database_unavailable", ""))
 		return
 	}
 	var req struct {
