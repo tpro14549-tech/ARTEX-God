@@ -12,16 +12,6 @@ Core enhancements: **post-exploitation (`getshell`)**, **batch FOFA asset target
 
 **An agent that actually finds vulnerabilities is a good agent.**
 
-Ready out of the box — open an issue for any usage or deployment questions.
-
-Feedback and criticism of **any** kind are welcome.
-
-Because if I don't update it **today**, it'll be obsolete **next week**.
-
-**Usage**:
-1) Open the directory with an agent for one-click deployment (recommended).
-2) On Windows, download and double-click `install.bat` in the project directory for guided setup.
-
 </div>
 
 ---
@@ -124,145 +114,39 @@ Edit `config.json`:
 
 ---
 
-### Step 2: Build the Binary
+### Step 2: Build & Start (One Command)
 
-**Option A — Single Binary with Embedded Frontend (Recommended for Production)**
-
-```bash
-# 1) Build static Next.js frontend
-cd web && npm ci && npm run build:static && cd ..
-# 2) Copy static export into Go embed directory
-rm -rf server/webui/dist && cp -r web/out server/webui/dist
-# 3) Build single binary with -tags embedui
-CGO_ENABLED=0 go build -tags embedui -trimpath -o artex ./cmd/artex
-```
-
-*(Or use `./build.sh` to automate frontend build + binary compilation into `dist/`, or `./install.sh` for an interactive guided setup.)*
-
-**Option B — Backend-Only Binary (for API-only or separate `./dev.sh` frontend)**
+Once `config.json` (or `ARTEX_PG_DSN`) is set, run **one command** from the repo root to build the single binary with the embedded frontend and start ARTEX:
 
 ```bash
-CGO_ENABLED=0 go build -o artex ./cmd/artex
+cd web && npm ci && npm run build:static && cd .. && rm -rf server/webui/dist && cp -r web/out server/webui/dist && CGO_ENABLED=0 go build -tags embedui -trimpath -o ./artex ./cmd/artex && ./start.sh
 ```
+
+> **Already built `server/webui/dist`?** Skip the `npm` step and run:
+> ```bash
+> CGO_ENABLED=0 go build -tags embedui -trimpath -o ./artex ./cmd/artex && ./start.sh
+> ```
+>
+> **Interactive guided setup:** `./install.sh` · **Background mode:** `nohup ./start.sh >artex.log 2>&1 &` · **Custom ports:** `./start.sh -addr :8787 -proxy 127.0.0.1:8788`
 
 ---
 
-### Step 3: Start ARTEX
+### Step 3: Open Web UI & Configure LLM
 
-```bash
-./start.sh
-```
-
-- **Web UI & API**: `http://localhost:8787` (first visit redirects to `/setup` to create the `ARTEX` admin password)
-- **Recording Proxy**: `127.0.0.1:8788` (used automatically by agents/tools; do **not** browse `:8788` directly — it is an HTTP proxy, not a web server)
-- **Background mode**: `nohup ./start.sh > artex.log 2>&1 &`
-- **Custom ports**: `./start.sh -addr :8787 -proxy 127.0.0.1:8788`
-
-> Always launch via `./start.sh` (`start.bat` on Windows) rather than `./artex` directly so exit-code restarts and one-click UI updates work properly.
-
-### Step 4: Configure LLM & Settings in the Web UI
-
-1. Open **`http://localhost:8787`** and complete `/setup` (set your admin password for username `ARTEX`).
-2. Go to **LLM Config** in the UI to add your provider/API key/model (or set `ANTHROPIC_API_KEY` / `OPENAI_API_KEY` in the environment before starting).
+1. Open **`http://localhost:8787`** (first visit redirects to `/setup` to create the admin password for username `ARTEX`).
+   - Do **not** open port `8788` in your browser — `127.0.0.1:8788` is the internal MITM recording proxy used by agents.
+2. Go to **LLM Config** in the UI to add your provider / API key / model (or export `ANTHROPIC_API_KEY` / `OPENAI_API_KEY` before starting).
 3. Go to **System Settings** to adjust worker concurrency (default: `3`), global proxy, or remote MCP servers (`http` Streamable HTTP or `sse` legacy SSE).
 
 ---
 
-## Installation (All Options)
+## Updating & Cross-Platform Builds
 
-> Requires **PostgreSQL** and an **LLM** API key (`ANTHROPIC_API_KEY` or `OPENAI_API_KEY`, also configurable in the UI).
+> Upgrades replace only `./artex` while preserving `./data` (`jwt.key`, etc.), `./skills`, and PostgreSQL. **No manual DB migrations are needed** — `artex` runs `schema.sql` idempotently on every startup.
 
-### Option 1: Guided Install Script
-
-```bash
-./install.sh
-```
-
-Guides you through PostgreSQL setup → generates `config.json` → builds the single Go binary with embedded frontend → starts `./artex`.
-
-### Option 2: Prebuilt Binary (Releases)
-
-Download the archive for your platform from [Releases](https://github.com/Xiao1an/ARTEX-God/releases). Extracting provides `artex`, `start.sh` (`start.bat` on Windows), `skills/`, and `config.example.json`:
-
-```bash
-cp config.example.json config.json   # fill in database settings
-./start.sh                           # → http://localhost:8787
-```
-
-### Option 3: Cross-Platform Release Archives (`build.sh`)
-
-`build.sh` embeds the frontend, strips debug symbols, and packages zip archives. Release mode defaults to Linux amd64/arm64, macOS amd64/arm64, and Windows amd64:
-
-```bash
-./build.sh --release
-# Output: dist/artex-0.3.3-*.zip
-```
-
-UPX is disabled by default due to compatibility quirks with some kernels/virtualization/security policies. Customize targets with `ARTEX_TARGETS` or opt into `--upx` explicitly:
-
-```bash
-ARTEX_TARGETS=linux/amd64,windows/amd64 ./build.sh --release
-./build.sh --target linux/amd64 --upx
-```
-
----
-
-## Updating
-
-> Upgrades replace only the binary while preserving `./data` (`jwt.key`, SQLite, etc.), `./skills`, and PostgreSQL. **No manual DB migrations are needed** — `artex` runs `schema.sql` idempotently on every startup. Backing up `./data` and the DB before upgrading is still recommended.
-
-### Private Release Update Source
-
-One-click updates check and download releases from [Xiao1an/ARTEX-God Releases](https://github.com/Xiao1an/ARTEX-God/releases). The Go module path remains unchanged from upstream.
-
-If the repository is private, export `ARTEX_UPDATE_GITHUB_TOKEN` (requiring only **Contents: read**) into the backend process environment. The token is used server-side only and never sent to browsers or committed to Git. Public repositories do not need a token.
-
-```bash
-# Safely export ARTEX_UPDATE_GITHUB_TOKEN in your shell or service unit first
-./start.sh
-```
-
-A non-draft, non-prerelease GitHub Release with `artex-<version>-<os>-<arch>.zip` and `SHA256SUMS` must exist before in-app upgrades can appear. Pushing a `v*` tag triggers the release workflow to attach these artifacts.
-
-### Option 1: One-Click UI Update (Recommended)
-
-Open **System Settings** (`/system/settings`) → **Version & Updates** to check and install updates without SSHing into the server.
-
-Clicking **Update**: downloads your platform archive → verifies `SHA256SUMS` → smoke-tests with `-h` → stages `artex.new` → exits so `start.sh` / `start.bat` swaps and restarts. The page refreshes automatically once the new version is live.
-
-- **Safe on failure**: invalid checksums or failed smoke tests discard the staging file and keep the current binary; if a new binary fails to start 3 consecutive times, it rolls back automatically to `artex.old` (keeping the broken binary as `artex.failed`).
-- **Rollback anytime**: the previous version is kept as `artex.old` with a **Rollback to Previous** button (note: DB schema does not roll back).
-- **Restarts interrupt running tasks** — update when idle.
-- **Disabled on dev builds**: builds tagged `dev` or with dirty `git describe` suffixes disable in-app updates to prevent overwriting local debug binaries.
-- If a proxy is needed to reach GitHub, configure **Global Proxy** on the same page; updates enforce HTTPS and only download from GitHub domains.
-
-### Option 2: Update Script
-
-```bash
-cd ARTEX-God
-./update.sh
-```
-
-Optionally pulls latest commits via `git pull`, rebuilds the static frontend, and recompiles `./artex`.
-
-### Option 3: Prebuilt Binary (Releases)
-
-Download the new release zip from [Releases](https://github.com/Xiao1an/ARTEX-God/releases), stop the old process, replace `artex` and `skills/` (keeping `config.json` and `data/`), and restart:
-
-```bash
-cp -r <extracted>/skills ./ && cp <extracted>/artex ./
-./start.sh
-```
-
-### Option 4: Rebuild from Source
-
-```bash
-git pull
-cd web && npm ci && npm run build:static && cd ..
-cp -r web/out server/webui/dist
-CGO_ENABLED=0 go build -tags embedui -o artex ./cmd/artex
-# Restart ./start.sh
-```
+- **Local update:** `./update.sh` (pulls latest commits, rebuilds frontend + `./artex`; restart `./start.sh` to apply).
+- **One-click UI update / rollback:** **System Settings** (`/system/settings`) → **Version & Updates** (requires launching via `./start.sh` so exit-code restarts swap `artex.new` / `artex.old`).
+- **Cross-platform release archives:** `./build.sh --release` builds Linux/macOS/Windows binaries with embedded UI into `dist/` (override targets with `ARTEX_TARGETS=linux/amd64,windows/amd64`).
 
 ---
 

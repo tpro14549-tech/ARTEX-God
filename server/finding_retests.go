@@ -215,6 +215,26 @@ func (s *Server) seedFindingRetester() error {
 		return err
 	}
 	if done == "true" {
+		const i18nFlag = "finding_retester_i18n_en_v1"
+		var i18nDone string
+		if err := tx.QueryRow(`SELECT value FROM settings WHERE key=$1`, i18nFlag).Scan(&i18nDone); err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return err
+		}
+		if i18nDone != "true" {
+			if _, err := tx.Exec(`
+UPDATE agents SET name=$2, description=$3
+WHERE key=$1 AND (name ~ '[一-龥]' OR description ~ '[一-龥]')`,
+				db.FindingRetestAgentKey,
+				"Finding Retest",
+				"Manually launched from finding details; reads original evidence and saves an independent retest conclusion.",
+			); err != nil {
+				return err
+			}
+			if _, err := tx.Exec(`INSERT INTO settings(key,value) VALUES ($1,'true') ON CONFLICT(key) DO UPDATE SET value='true'`, i18nFlag); err != nil {
+				return err
+			}
+			return tx.Commit()
+		}
 		return nil
 	}
 	var id int64

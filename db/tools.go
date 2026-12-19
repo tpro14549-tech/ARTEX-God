@@ -104,6 +104,19 @@ func (d *DB) RefreshToolDefaults(key, desc string, schema json.RawMessage) error
 	return err
 }
 
+// RefreshToolDefaultsIfCJK updates a system tool's description and schema to the
+// English code defaults only when the stored row still contains CJK characters,
+// preserving any English customizations as well as agent bindings and enabled flags.
+func (d *DB) RefreshToolDefaultsIfCJK(key, desc string, schema json.RawMessage) error {
+	if len(schema) == 0 {
+		schema = json.RawMessage("{}")
+	}
+	_, err := d.Exec(`
+UPDATE tools SET description=$2, schema=$3, updated_at=now()
+WHERE key=$1 AND system AND (description ~ '[一-龥]' OR schema::text ~ '[一-龥]')`, key, desc, schema)
+	return err
+}
+
 func scanTool(rows interface{ Scan(...any) error }) (*Tool, error) {
 	var t Tool
 	var agents []byte

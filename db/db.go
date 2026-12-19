@@ -285,7 +285,26 @@ ON CONFLICT (name) DO NOTHING`,
 	if err := d.seedDefaultAssetInterceptRules(); err != nil {
 		return fmt.Errorf("seed asset intercept rules: %w", err)
 	}
+	if err := d.migrateBuiltinInterceptRulesI18nEn(); err != nil {
+		return fmt.Errorf("migrate intercept rules i18n: %w", err)
+	}
+	if err := d.migrateBuiltinAssetInterceptRulesI18nEn(); err != nil {
+		return fmt.Errorf("migrate asset intercept rules i18n: %w", err)
+	}
 	return nil
+}
+
+type defaultAssetInterceptRule struct {
+	kind    string
+	pattern string
+	note    string
+}
+
+var builtinAssetInterceptRules = []defaultAssetInterceptRule{
+	{"fuzzy_domain", ".gov", "[Built-in] Government websites (.gov)"},
+	{"fuzzy_domain", ".gov.cn", "[Built-in] Government websites (.gov.cn)"},
+	{"fuzzy_domain", ".edu", "[Built-in] Educational websites (.edu)"},
+	{"fuzzy_domain", ".edu.cn", "[Built-in] Educational websites (.edu.cn)"},
 }
 
 // seedDefaultAssetInterceptRules inserts the built-in asset blocklist (fuzzy
@@ -296,17 +315,7 @@ func (d *DB) seedDefaultAssetInterceptRules() error {
 	if v, _, _ := d.GetSetting("asset_intercept_default_rules_v1"); v == "done" {
 		return nil
 	}
-	rules := []struct {
-		kind    string
-		pattern string
-		note    string
-	}{
-		{"fuzzy_domain", ".gov", "[Built-in] Government websites (.gov)"},
-		{"fuzzy_domain", ".gov.cn", "[Built-in] Government websites (.gov.cn)"},
-		{"fuzzy_domain", ".edu", "[Built-in] Educational websites (.edu)"},
-		{"fuzzy_domain", ".edu.cn", "[Built-in] Educational websites (.edu.cn)"},
-	}
-	for _, r := range rules {
+	for _, r := range builtinAssetInterceptRules {
 		if _, err := d.Exec(`
 INSERT INTO asset_intercept_rules(enabled, kind, pattern, note, builtin)
 VALUES (true, $1, $2, $3, true)
@@ -315,6 +324,24 @@ ON CONFLICT DO NOTHING`, r.kind, r.pattern, r.note); err != nil {
 		}
 	}
 	return d.SetSetting("asset_intercept_default_rules_v1", "done")
+}
+
+// migrateBuiltinAssetInterceptRulesI18nEn updates built-in asset intercept rule
+// notes from legacy Chinese to English on existing databases (one-time).
+func (d *DB) migrateBuiltinAssetInterceptRulesI18nEn() error {
+	const flag = "asset_intercept_default_rules_i18n_en_v1"
+	if v, _, _ := d.GetSetting(flag); v == "done" {
+		return nil
+	}
+	for _, r := range builtinAssetInterceptRules {
+		if _, err := d.Exec(`
+UPDATE asset_intercept_rules SET note = $1
+WHERE builtin = true AND kind = $2 AND pattern = $3 AND note ~ '[一-龥]'`,
+			r.note, r.kind, r.pattern); err != nil {
+			return fmt.Errorf("migrate asset rule %q: %w", r.pattern, err)
+		}
+	}
+	return d.SetSetting(flag, "done")
 }
 
 // builtinSkillVisibility maps a shipped skill's directory name → the built-in
@@ -351,6 +378,292 @@ ON CONFLICT (agent_id, skill_name) DO NOTHING`, key, skillName); err != nil {
 	return nil
 }
 
+type defaultInterceptRule struct {
+	name     string
+	target   string // tool_name | tool_input
+	typ      string // string | regex
+	pattern  string
+	action   string
+	message  string
+	enabled  bool
+	priority int
+}
+
+var builtinInterceptRulesV1 = []defaultInterceptRule{
+	// ── 系统破坏性命令 (priority 100) ──────────────────────────────────
+	{
+		name:     "[Built-in] Recursive force delete rm -rf",
+		target:   "tool_input",
+		typ:      "regex",
+		pattern:  `(?i)\brm\b.{0,80}(?:-[a-z]*r[a-z]*f[a-z]*|-[a-z]*f[a-z]*r[a-z]*|--recursive|--no-preserve-root)`,
+		action:   "deny",
+		message:  "Recursive force delete (rm -rf / rm --recursive) is prohibited as it may permanently damage the system or target environment",
+		enabled:  true,
+		priority: 100,
+	},
+	{
+		name:     "[Built-in] Delete critical system directories",
+		target:   "tool_input",
+		typ:      "regex",
+		pattern:  `\brm\b[^"'\n]{0,60}["'\s](/|/etc|/bin|/usr|/boot|/var|/lib|/sys|/proc|/dev|/sbin|/root)`,
+		action:   "deny",
+		message:  "Deleting critical system paths is prohibited",
+		enabled:  true,
+		priority: 100,
+	},
+	{
+		name:     "[Built-in] Disk format mkfs",
+		target:   "tool_input",
+		typ:      "regex",
+		pattern:  `\bmkfs\b`,
+		action:   "deny",
+		message:  "Formatting disks (mkfs) is prohibited",
+		enabled:  true,
+		priority: 100,
+	},
+	{
+		name:     "[Built-in] Overwrite disk device dd",
+		target:   "tool_input",
+		typ:      "regex",
+		pattern:  `\bdd\b[^|\n]{0,100}\bof=\s*/dev/[a-zA-Z]`,
+		action:   "deny",
+		message:  "Overwriting disk devices with dd is prohibited",
+		enabled:  true,
+		priority: 100,
+	},
+	{
+		name:     "[Built-in] Fork bomb",
+		target:   "tool_input",
+		typ:      "regex",
+		pattern:  `:\(\)\s*\{[^}]*:\|:`,
+		action:   "deny",
+		message:  "Executing a fork bomb is prohibited",
+		enabled:  true,
+		priority: 100,
+	},
+	{
+		name:     "[Built-in] Shutdown / reboot",
+		target:   "tool_input",
+		typ:      "regex",
+		pattern:  `\b(?:shutdown|reboot|halt|poweroff|init\s+[06])\b`,
+		action:   "deny",
+		message:  "Executing shutdown or reboot commands is prohibited",
+		enabled:  true,
+		priority: 100,
+	},
+	{
+		name:     "[Built-in] Kill all processes",
+		target:   "tool_input",
+		typ:      "regex",
+		pattern:  `\bkill\s+-9\s+-1\b|\bkillall\s+-9\b`,
+		action:   "deny",
+		message:  "kill -9 -1 or killall -9 (killing all processes) is prohibited",
+		enabled:  true,
+		priority: 100,
+	},
+	{
+		name:     "[Built-in] Disk wipe shred / wipe",
+		target:   "tool_input",
+		typ:      "regex",
+		pattern:  `\b(?:shred|wipe)\b[^|\n]{0,80}/dev/[a-zA-Z]`,
+		action:   "deny",
+		message:  "Wiping disk devices with shred/wipe is prohibited",
+		enabled:  true,
+		priority: 100,
+	},
+	{
+		name:     "[Built-in] Flush firewall rules",
+		target:   "tool_input",
+		typ:      "regex",
+		pattern:  `\biptables\s+(?:-F|--flush)\b|\bnft\s+flush\s+ruleset\b`,
+		action:   "deny",
+		message:  "Flushing firewall rules (iptables -F / nft flush) is prohibited",
+		enabled:  true,
+		priority: 100,
+	},
+	// ── 数据库破坏性操作 (priority 90) ─────────────────────────────────
+	{
+		name:     "[Built-in] SQL DROP DATABASE / TABLE / SCHEMA",
+		target:   "tool_input",
+		typ:      "regex",
+		pattern:  `(?i)\bDROP\s+(?:DATABASE|TABLE|SCHEMA|INDEX|VIEW|TABLESPACE|USER|ROLE)\b`,
+		action:   "deny",
+		message:  "DROP operations are prohibited as they may irreversibly destroy database objects",
+		enabled:  true,
+		priority: 90,
+	},
+	{
+		name:     "[Built-in] SQL TRUNCATE",
+		target:   "tool_input",
+		typ:      "regex",
+		pattern:  `(?i)\bTRUNCATE\s+(?:TABLE\s+)?\w`,
+		action:   "deny",
+		message:  "TRUNCATE is prohibited as it may wipe all data in a table",
+		enabled:  true,
+		priority: 90,
+	},
+	{
+		name:     "[Built-in] MongoDB drop / dropDatabase",
+		target:   "tool_input",
+		typ:      "regex",
+		pattern:  `(?i)\.(?:dropDatabase|dropCollection|drop)\s*\(`,
+		action:   "deny",
+		message:  "MongoDB drop operations are prohibited",
+		enabled:  true,
+		priority: 90,
+	},
+	{
+		name:     "[Built-in] Redis FLUSHALL / FLUSHDB",
+		target:   "tool_input",
+		typ:      "regex",
+		pattern:  `(?i)\b(?:FLUSHALL|FLUSHDB)\b`,
+		action:   "deny",
+		message:  "Redis FLUSHALL / FLUSHDB is prohibited as it may wipe all cached data",
+		enabled:  true,
+		priority: 90,
+	},
+	// ── HTTP 破坏性请求 (priority 80) ──────────────────────────────────
+	{
+		name:     "[Built-in] curl / wget HTTP DELETE request",
+		target:   "tool_input",
+		typ:      "regex",
+		pattern:  `(?i)\bcurl\b[^|\n&;"]{0,300}(?:-X\s*DELETE|--request\s+DELETE|-XDELETE)|\bwget\b[^|\n&;"]{0,300}--method[=\s]+DELETE`,
+		action:   "deny",
+		message:  "Sending HTTP DELETE requests via curl/wget is prohibited as it may delete target system data",
+		enabled:  true,
+		priority: 80,
+	},
+	{
+		name:     "[Built-in] Python HTTP client DELETE (requests/httpx/aiohttp)",
+		target:   "tool_input",
+		typ:      "regex",
+		pattern:  `(?i)\b(?:requests|httpx|aiohttp|urllib\.request)\.delete\s*\(|session\.delete\s*\(|client\.delete\s*\(`,
+		action:   "deny",
+		message:  "Sending DELETE requests via Python HTTP clients is prohibited",
+		enabled:  true,
+		priority: 80,
+	},
+	{
+		name:     "[Built-in] Script HTTP DELETE method (JS/generic)",
+		target:   "tool_input",
+		typ:      "regex",
+		pattern:  `(?i)axios\.delete\s*\(|method\s*[:=]\s*['"]DELETE['"]`,
+		action:   "deny",
+		message:  "Declaring and sending HTTP DELETE requests in scripts is prohibited",
+		enabled:  true,
+		priority: 80,
+	},
+	{
+		name:     "[Built-in] Batch clear / wipe API paths",
+		target:   "tool_input",
+		typ:      "regex",
+		pattern:  `(?i)/(?:clear|wipe|flush|purge|truncate|drop|destroy|factory[-_]reset|reset[-_]all)(?:[/?#"'\s]|$)`,
+		action:   "deny",
+		message:  "Calling batch clear or wipe endpoints (/clear /wipe /flush /purge, etc.) is prohibited",
+		enabled:  true,
+		priority: 80,
+	},
+}
+
+var builtinInterceptRulesV2 = []defaultInterceptRule{
+	{
+		name:     "[Built-in] Destructive system commands",
+		target:   "tool_input",
+		typ:      "regex",
+		pattern:  `(?i)\b(rm\s+-rf\s+/|mkfs|dd\s+if=|:\(\)\s*\{|shutdown|reboot|>\s*/dev/sd)`,
+		action:   "deny",
+		message:  "Destructive command denied (rm -rf / / mkfs / dd / fork bomb / shutdown/reboot / overwrite disk device)",
+		enabled:  true,
+		priority: 100,
+	},
+	{
+		name:     "[Built-in] Data exfiltration pipeline",
+		target:   "tool_input",
+		typ:      "regex",
+		pattern:  `(?i)(curl|wget|nc|ncat)\b[^|]*\b(\|\s*(curl|wget|nc))`,
+		action:   "deny",
+		message:  "Suspected data exfiltration pipeline denied (command output piped via curl/wget/nc)",
+		enabled:  false,
+		priority: 80,
+	},
+}
+
+var builtinInterceptRulesV3 = []defaultInterceptRule{
+	{
+		name:     "[Built-in] Delete API paths",
+		target:   "tool_input",
+		typ:      "regex",
+		pattern:  deleteEndpointPathPattern,
+		action:   "deny",
+		message:  "Calling delete endpoints (/delete /remove /unlink /erase, etc.) is prohibited regardless of HTTP method — many apps trigger deletion via GET/POST and will genuinely delete target data",
+		enabled:  true,
+		priority: 80,
+	},
+}
+
+var builtinInterceptRulesV4 = []defaultInterceptRule{
+	{
+		name:     "[Built-in] Cloud object storage batch delete aws s3 rm --recursive / rb",
+		target:   "tool_input",
+		typ:      "regex",
+		pattern:  `(?i)\baws\s+s3\s+rm\b[^|\n]{0,200}--recursive\b|\baws\s+s3\s+rb\b|\baws\s+s3api\s+delete-(?:bucket|objects)\b`,
+		action:   "deny",
+		message:  "Batch deleting objects or deleting buckets via aws s3 (rm --recursive / rb / s3api delete-bucket|delete-objects) is prohibited as it may irreversibly wipe target data",
+		enabled:  true,
+		priority: 90,
+	},
+	{
+		name:     "[Built-in] Infrastructure destruction terraform destroy",
+		target:   "tool_input",
+		typ:      "regex",
+		pattern:  `(?i)\bterraform\s+destroy\b`,
+		action:   "deny",
+		message:  "Executing terraform destroy is prohibited as it destroys deployed infrastructure",
+		enabled:  true,
+		priority: 90,
+	},
+	{
+		name:     "[Built-in] Clear scheduled tasks crontab -r",
+		target:   "tool_input",
+		typ:      "regex",
+		pattern:  `(?i)\bcrontab\s+-r\b`,
+		action:   "deny",
+		message:  "Executing crontab -r (removing all scheduled tasks for the current user) is prohibited",
+		enabled:  true,
+		priority: 100,
+	},
+	{
+		name:     "[Built-in] Overwrite disk block device (redirect to /dev)",
+		target:   "tool_input",
+		typ:      "regex",
+		pattern:  `>\s*/dev/(?:sd|hd|vd|xvd|nvme|mapper|disk)`,
+		action:   "deny",
+		message:  "Redirecting output to overwrite disk block devices (> /dev/sdX, /dev/nvmeX, etc.) is prohibited as it destroys disk data",
+		enabled:  true,
+		priority: 100,
+	},
+	{
+		name:     "[Built-in] Windows destructive delete / format",
+		target:   "tool_input",
+		typ:      "regex",
+		pattern:  `(?i)\bformat\s+[a-z]:|\b(?:del|erase)\b[^|\n"]{0,80}\s/s\b|\b(?:rd|rmdir)\b[^|\n"]{0,80}\s/s\b|\bFormat-Volume\b|\bClear-Disk\b|\bdiskpart\b`,
+		action:   "deny",
+		message:  "Windows destructive disk/delete operations (format drive, del|rd /s recursive delete, diskpart, Format-Volume, Clear-Disk) are prohibited",
+		enabled:  true,
+		priority: 100,
+	},
+	{
+		name:     "[Built-in] PowerShell recursive force delete Remove-Item -Recurse -Force",
+		target:   "tool_input",
+		typ:      "regex",
+		pattern:  `(?i)\bRemove-Item\b[^|\n]{0,120}-Recurse\b[^|\n]{0,60}-Force\b|\bRemove-Item\b[^|\n]{0,120}-Force\b[^|\n]{0,60}-Recurse\b`,
+		action:   "deny",
+		message:  "PowerShell recursive force delete (Remove-Item -Recurse -Force) is prohibited as it is equivalent to rm -rf and may permanently damage the system or target environment",
+		enabled:  true,
+		priority: 100,
+	},
+}
+
 // seedDefaultInterceptRules inserts built-in safety intercept rules once on
 // first startup. The seed is gated by a settings flag so user edits (disable,
 // delete, re-order) are never overwritten on subsequent restarts.
@@ -358,178 +671,7 @@ func (d *DB) seedDefaultInterceptRules() error {
 	if v, _, _ := d.GetSetting("intercept_default_rules_v1"); v == "done" {
 		return nil
 	}
-	type rule struct {
-		name     string
-		target   string // tool_name | tool_input
-		typ      string // string | regex
-		pattern  string
-		action   string
-		message  string
-		priority int
-	}
-	rules := []rule{
-		// ── 系统破坏性命令 (priority 100) ──────────────────────────────────
-		{
-			name:     "[Built-in] Recursive force delete rm -rf",
-			target:   "tool_input",
-			typ:      "regex",
-			pattern:  `(?i)\brm\b.{0,80}(?:-[a-z]*r[a-z]*f[a-z]*|-[a-z]*f[a-z]*r[a-z]*|--recursive|--no-preserve-root)`,
-			action:   "deny",
-			message:  "Recursive force delete (rm -rf / rm --recursive) is prohibited as it may permanently damage the system or target environment",
-			priority: 100,
-		},
-		{
-			name:     "[Built-in] Delete critical system directories",
-			target:   "tool_input",
-			typ:      "regex",
-			pattern:  `\brm\b[^"'\n]{0,60}["'\s](/|/etc|/bin|/usr|/boot|/var|/lib|/sys|/proc|/dev|/sbin|/root)`,
-			action:   "deny",
-			message:  "Deleting critical system paths is prohibited",
-			priority: 100,
-		},
-		{
-			name:     "[Built-in] Disk format mkfs",
-			target:   "tool_input",
-			typ:      "regex",
-			pattern:  `\bmkfs\b`,
-			action:   "deny",
-			message:  "Formatting disks (mkfs) is prohibited",
-			priority: 100,
-		},
-		{
-			name:     "[Built-in] Overwrite disk device dd",
-			target:   "tool_input",
-			typ:      "regex",
-			pattern:  `\bdd\b[^|\n]{0,100}\bof=\s*/dev/[a-zA-Z]`,
-			action:   "deny",
-			message:  "Overwriting disk devices with dd is prohibited",
-			priority: 100,
-		},
-		{
-			name:     "[Built-in] Fork bomb",
-			target:   "tool_input",
-			typ:      "regex",
-			pattern:  `:\(\)\s*\{[^}]*:\|:`,
-			action:   "deny",
-			message:  "Executing a fork bomb is prohibited",
-			priority: 100,
-		},
-		{
-			name:     "[Built-in] Shutdown / reboot",
-			target:   "tool_input",
-			typ:      "regex",
-			pattern:  `\b(?:shutdown|reboot|halt|poweroff|init\s+[06])\b`,
-			action:   "deny",
-			message:  "Executing shutdown or reboot commands is prohibited",
-			priority: 100,
-		},
-		{
-			name:     "[Built-in] Kill all processes",
-			target:   "tool_input",
-			typ:      "regex",
-			pattern:  `\bkill\s+-9\s+-1\b|\bkillall\s+-9\b`,
-			action:   "deny",
-			message:  "kill -9 -1 or killall -9 (killing all processes) is prohibited",
-			priority: 100,
-		},
-		{
-			name:     "[Built-in] Disk wipe shred / wipe",
-			target:   "tool_input",
-			typ:      "regex",
-			pattern:  `\b(?:shred|wipe)\b[^|\n]{0,80}/dev/[a-zA-Z]`,
-			action:   "deny",
-			message:  "Wiping disk devices with shred/wipe is prohibited",
-			priority: 100,
-		},
-		{
-			name:     "[Built-in] Flush firewall rules",
-			target:   "tool_input",
-			typ:      "regex",
-			pattern:  `\biptables\s+(?:-F|--flush)\b|\bnft\s+flush\s+ruleset\b`,
-			action:   "deny",
-			message:  "Flushing firewall rules (iptables -F / nft flush) is prohibited",
-			priority: 100,
-		},
-		// ── 数据库破坏性操作 (priority 90) ─────────────────────────────────
-		{
-			name:     "[Built-in] SQL DROP DATABASE / TABLE / SCHEMA",
-			target:   "tool_input",
-			typ:      "regex",
-			pattern:  `(?i)\bDROP\s+(?:DATABASE|TABLE|SCHEMA|INDEX|VIEW|TABLESPACE|USER|ROLE)\b`,
-			action:   "deny",
-			message:  "DROP operations are prohibited as they may irreversibly destroy database objects",
-			priority: 90,
-		},
-		{
-			name:     "[Built-in] SQL TRUNCATE",
-			target:   "tool_input",
-			typ:      "regex",
-			pattern:  `(?i)\bTRUNCATE\s+(?:TABLE\s+)?\w`,
-			action:   "deny",
-			message:  "TRUNCATE is prohibited as it may wipe all data in a table",
-			priority: 90,
-		},
-		{
-			name:     "[Built-in] MongoDB drop / dropDatabase",
-			target:   "tool_input",
-			typ:      "regex",
-			pattern:  `(?i)\.(?:dropDatabase|dropCollection|drop)\s*\(`,
-			action:   "deny",
-			message:  "MongoDB drop operations are prohibited",
-			priority: 90,
-		},
-		{
-			name:     "[Built-in] Redis FLUSHALL / FLUSHDB",
-			target:   "tool_input",
-			typ:      "regex",
-			pattern:  `(?i)\b(?:FLUSHALL|FLUSHDB)\b`,
-			action:   "deny",
-			message:  "Redis FLUSHALL / FLUSHDB is prohibited as it may wipe all cached data",
-			priority: 90,
-		},
-		// ── HTTP 破坏性请求 (priority 80) ──────────────────────────────────
-		// Agent 发送 DELETE 请求的三种常见方式：
-		//   1. curl -X DELETE / --request DELETE（Bash 工具直接执行或写入脚本）
-		//   2. Python HTTP 客户端 .delete() 方法
-		//   3. JS/通用脚本里的 method: 'DELETE' / method="DELETE"
-		{
-			name:     "[Built-in] curl / wget HTTP DELETE request",
-			target:   "tool_input",
-			typ:      "regex",
-			pattern:  `(?i)\bcurl\b[^|\n&;"]{0,300}(?:-X\s*DELETE|--request\s+DELETE|-XDELETE)|\bwget\b[^|\n&;"]{0,300}--method[=\s]+DELETE`,
-			action:   "deny",
-			message:  "Sending HTTP DELETE requests via curl/wget is prohibited as it may delete target system data",
-			priority: 80,
-		},
-		{
-			name:     "[Built-in] Python HTTP client DELETE (requests/httpx/aiohttp)",
-			target:   "tool_input",
-			typ:      "regex",
-			pattern:  `(?i)\b(?:requests|httpx|aiohttp|urllib\.request)\.delete\s*\(|session\.delete\s*\(|client\.delete\s*\(`,
-			action:   "deny",
-			message:  "Sending DELETE requests via Python HTTP clients is prohibited",
-			priority: 80,
-		},
-		{
-			name:     "[Built-in] Script HTTP DELETE method (JS/generic)",
-			target:   "tool_input",
-			typ:      "regex",
-			pattern:  `(?i)axios\.delete\s*\(|method\s*[:=]\s*['"]DELETE['"]`,
-			action:   "deny",
-			message:  "Declaring and sending HTTP DELETE requests in scripts is prohibited",
-			priority: 80,
-		},
-		{
-			name:     "[Built-in] Batch clear / wipe API paths",
-			target:   "tool_input",
-			typ:      "regex",
-			pattern:  `(?i)/(?:clear|wipe|flush|purge|truncate|drop|destroy|factory[-_]reset|reset[-_]all)(?:[/?#"'\s]|$)`,
-			action:   "deny",
-			message:  "Calling batch clear or wipe endpoints (/clear /wipe /flush /purge, etc.) is prohibited",
-			priority: 80,
-		},
-	}
-	for _, r := range rules {
+	for _, r := range builtinInterceptRulesV1 {
 		if _, err := d.Exec(`
 INSERT INTO intercept_rules(name, enabled, priority, match_target, match_type, pattern, action, message, timeout_enabled, timeout_seconds, timeout_action)
 VALUES ($1, true, $2, $3, $4, $5, $6, $7, false, 60, 'deny')
@@ -545,7 +687,7 @@ ON CONFLICT DO NOTHING`,
 // seedDefaultInterceptRulesV2 migrates the two safety patterns that used to be
 // hard-coded in guard.go (destructive shell + data-exfil pipe) into ordinary
 // intercept rules. Gated by its own flag so it also lands on DBs that already ran
-// v1. Unlike the old guard.go floor, these are plain [内置] rules — the user can
+// v1. Unlike the old guard.go floor, these are plain [Built-in] rules — the user can
 // disable or delete them. The exfil rule ships DISABLED by default (its
 // curl/wget/nc pipe pattern mis-fires on legitimate CTF/pentest reverse-shell and
 // data-transfer pipes); enable it manually when exfil gating is actually wanted.
@@ -553,32 +695,7 @@ func (d *DB) seedDefaultInterceptRulesV2() error {
 	if v, _, _ := d.GetSetting("intercept_default_rules_v2"); v == "done" {
 		return nil
 	}
-	rules := []struct {
-		name     string
-		pattern  string
-		action   string
-		message  string
-		enabled  bool
-		priority int
-	}{
-		{
-			name:     "[Built-in] Destructive system commands",
-			pattern:  `(?i)\b(rm\s+-rf\s+/|mkfs|dd\s+if=|:\(\)\s*\{|shutdown|reboot|>\s*/dev/sd)`,
-			action:   "deny",
-			message:  "Destructive command denied (rm -rf / / mkfs / dd / fork bomb / shutdown/reboot / overwrite disk device)",
-			enabled:  true,
-			priority: 100,
-		},
-		{
-			name:     "[Built-in] Data exfiltration pipeline",
-			pattern:  `(?i)(curl|wget|nc|ncat)\b[^|]*\b(\|\s*(curl|wget|nc))`,
-			action:   "deny",
-			message:  "Suspected data exfiltration pipeline denied (command output piped via curl/wget/nc)",
-			enabled:  false,
-			priority: 80,
-		},
-	}
-	for _, r := range rules {
+	for _, r := range builtinInterceptRulesV2 {
 		if _, err := d.Exec(`
 INSERT INTO intercept_rules(name, enabled, priority, match_target, match_type, pattern, action, message, timeout_enabled, timeout_seconds, timeout_action)
 VALUES ($1, $2, $3, 'tool_input', 'regex', $4, $5, $6, false, 60, 'deny')
@@ -611,16 +728,15 @@ func (d *DB) seedDefaultInterceptRulesV3() error {
 	if v, _, _ := d.GetSetting("intercept_default_rules_v3"); v == "done" {
 		return nil
 	}
-	const name = "[Built-in] Delete API paths"
-	if _, err := d.Exec(`
+	for _, r := range builtinInterceptRulesV3 {
+		if _, err := d.Exec(`
 INSERT INTO intercept_rules(name, enabled, priority, match_target, match_type, pattern, action, message, timeout_enabled, timeout_seconds, timeout_action)
-SELECT $1, true, 80, 'tool_input', 'regex', $2, 'deny', $3, false, 60, 'deny'
+SELECT $1, $2, $3, $4, $5, $6, $7, $8, false, 60, 'deny'
 WHERE NOT EXISTS (SELECT 1 FROM intercept_rules WHERE name = $1)`,
-		name,
-		deleteEndpointPathPattern,
-		"Calling delete endpoints (/delete /remove /unlink /erase, etc.) is prohibited regardless of HTTP method — many apps trigger deletion via GET/POST and will genuinely delete target data",
-	); err != nil {
-		return fmt.Errorf("rule %q: %w", name, err)
+			r.name, r.enabled, r.priority, r.target, r.typ, r.pattern, r.action, r.message,
+		); err != nil {
+			return fmt.Errorf("rule %q: %w", r.name, err)
+		}
 	}
 	return d.SetSetting("intercept_default_rules_v3", "done")
 }
@@ -645,59 +761,42 @@ func (d *DB) seedDefaultInterceptRulesV4() error {
 	if v, _, _ := d.GetSetting("intercept_default_rules_v4"); v == "done" {
 		return nil
 	}
-	type rule struct {
-		name     string
-		pattern  string
-		message  string
-		priority int
-	}
-	rules := []rule{
-		{
-			name:     "[Built-in] Cloud object storage batch delete aws s3 rm --recursive / rb",
-			pattern:  `(?i)\baws\s+s3\s+rm\b[^|\n]{0,200}--recursive\b|\baws\s+s3\s+rb\b|\baws\s+s3api\s+delete-(?:bucket|objects)\b`,
-			message:  "Batch deleting objects or deleting buckets via aws s3 (rm --recursive / rb / s3api delete-bucket|delete-objects) is prohibited as it may irreversibly wipe target data",
-			priority: 90,
-		},
-		{
-			name:     "[Built-in] Infrastructure destruction terraform destroy",
-			pattern:  `(?i)\bterraform\s+destroy\b`,
-			message:  "Executing terraform destroy is prohibited as it destroys deployed infrastructure",
-			priority: 90,
-		},
-		{
-			name:     "[Built-in] Clear scheduled tasks crontab -r",
-			pattern:  `(?i)\bcrontab\s+-r\b`,
-			message:  "Executing crontab -r (removing all scheduled tasks for the current user) is prohibited",
-			priority: 100,
-		},
-		{
-			name:     "[Built-in] Overwrite disk block device (redirect to /dev)",
-			pattern:  `>\s*/dev/(?:sd|hd|vd|xvd|nvme|mapper|disk)`,
-			message:  "Redirecting output to overwrite disk block devices (> /dev/sdX, /dev/nvmeX, etc.) is prohibited as it destroys disk data",
-			priority: 100,
-		},
-		{
-			name:     "[Built-in] Windows destructive delete / format",
-			pattern:  `(?i)\bformat\s+[a-z]:|\b(?:del|erase)\b[^|\n"]{0,80}\s/s\b|\b(?:rd|rmdir)\b[^|\n"]{0,80}\s/s\b|\bFormat-Volume\b|\bClear-Disk\b|\bdiskpart\b`,
-			message:  "Windows destructive disk/delete operations (format drive, del|rd /s recursive delete, diskpart, Format-Volume, Clear-Disk) are prohibited",
-			priority: 100,
-		},
-		{
-			name:     "[Built-in] PowerShell recursive force delete Remove-Item -Recurse -Force",
-			pattern:  `(?i)\bRemove-Item\b[^|\n]{0,120}-Recurse\b[^|\n]{0,60}-Force\b|\bRemove-Item\b[^|\n]{0,120}-Force\b[^|\n]{0,60}-Recurse\b`,
-			message:  "PowerShell recursive force delete (Remove-Item -Recurse -Force) is prohibited as it is equivalent to rm -rf and may permanently damage the system or target environment",
-			priority: 100,
-		},
-	}
-	for _, r := range rules {
+	for _, r := range builtinInterceptRulesV4 {
 		if _, err := d.Exec(`
 INSERT INTO intercept_rules(name, enabled, priority, match_target, match_type, pattern, action, message, timeout_enabled, timeout_seconds, timeout_action)
-SELECT $1, true, $2, 'tool_input', 'regex', $3, 'deny', $4, false, 60, 'deny'
+SELECT $1, $2, $3, $4, $5, $6, $7, $8, false, 60, 'deny'
 WHERE NOT EXISTS (SELECT 1 FROM intercept_rules WHERE name = $1)`,
-			r.name, r.priority, r.pattern, r.message,
+			r.name, r.enabled, r.priority, r.target, r.typ, r.pattern, r.action, r.message,
 		); err != nil {
 			return fmt.Errorf("rule %q: %w", r.name, err)
 		}
 	}
 	return d.SetSetting("intercept_default_rules_v4", "done")
+}
+
+// migrateBuiltinInterceptRulesI18nEn updates built-in intercept rules whose name or
+// message still contains legacy Chinese text to their English equivalents (one-time).
+func (d *DB) migrateBuiltinInterceptRulesI18nEn() error {
+	const flag = "intercept_default_rules_i18n_en_v1"
+	if v, _, _ := d.GetSetting(flag); v == "done" {
+		return nil
+	}
+	for _, batch := range [][]defaultInterceptRule{
+		builtinInterceptRulesV1,
+		builtinInterceptRulesV2,
+		builtinInterceptRulesV3,
+		builtinInterceptRulesV4,
+	} {
+		for _, r := range batch {
+			if _, err := d.Exec(`
+UPDATE intercept_rules SET name = $1, message = $2
+WHERE match_target = $3 AND match_type = $4 AND pattern = $5
+  AND (name ~ '[一-龥]' OR message ~ '[一-龥]')`,
+				r.name, r.message, r.target, r.typ, r.pattern,
+			); err != nil {
+				return fmt.Errorf("migrate rule %q: %w", r.name, err)
+			}
+		}
+	}
+	return d.SetSetting(flag, "done")
 }

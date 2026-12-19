@@ -11,6 +11,7 @@ import (
 
 	"github.com/Autumn-27/artex/agent"
 	"github.com/Autumn-27/artex/db"
+	"github.com/Autumn-27/artex/traffic"
 	"github.com/Autumn-27/norma/permission"
 	actool "github.com/Autumn-27/norma/tool"
 )
@@ -487,6 +488,7 @@ func (s *Server) seedOrchestrationTools() {
 		_ = s.m.PG().SeedTool(t.Name(), t.Description(), schema, autoAgents)
 	}
 	s.refreshBuiltinToolSchemas()
+	s.refreshAllSystemToolsI18nEn()
 	s.seedAutoDefaultBindings()
 	s.seedPlannerDefaultBindings()
 	s.seedPlannerListAssetsBinding()
@@ -501,6 +503,7 @@ func (s *Server) seedOrchestrationTools() {
 	s.reseedWorkerPrompt()            // worker 提示词:加否定结论证据门槛(一次性)
 	s.seedReporterAgent()             // 预置「报告撰写」agent + 工具绑定 + finding 触发器(一次性)
 	s.upgradeReporterTriggerMessage() // 老库补迁移:让 reporter 回传 evidence_version(一次性)
+	s.upgradeReporterAgentI18nEn()    // migrate legacy Chinese reporter agent & trigger to English (one-time)
 	s.seedFindingTrafficTools()       // 增加可选证据参数及只读证据工具，保留用户配置
 	s.seedFindingWorkflowTools()
 	// 注：pentest 的默认工具绑定无需迁移——BuiltinToolSeeds 在全新初始化时就把
@@ -544,6 +547,35 @@ func (s *Server) refreshBuiltinToolSchemas() {
 	}
 	_ = s.m.pg.SetSetting(flag, "true")
 	log.Printf("[tools] refreshed orchestration/platform tool schemas to code defaults (one-time)")
+}
+
+// refreshAllSystemToolsI18nEn updates any system tool whose stored description or
+// schema still contains legacy Chinese text to its English code default, preserving
+// user agent bindings and enabled flags (one-time).
+func (s *Server) refreshAllSystemToolsI18nEn() {
+	const flag = "tools_i18n_en_v1"
+	if v, _, _ := s.m.pg.GetSetting(flag); v == "true" {
+		return
+	}
+	for _, sd := range agent.BuiltinToolSeeds() {
+		schema, _ := json.Marshal(sd.Schema)
+		if err := s.m.pg.RefreshToolDefaultsIfCJK(sd.Key, sd.Desc, schema); err != nil {
+			log.Printf("[tools] i18n refresh %s failed: %v", sd.Key, err)
+		}
+	}
+	var coreTools []actool.CoreTool
+	coreTools = append(coreTools, traffic.SeedToolMetas()...)
+	coreTools = append(coreTools, s.orchestrationTools()...)
+	coreTools = append(coreTools, s.platformTools()...)
+	coreTools = append(coreTools, s.findingRetestTools()...)
+	for _, t := range coreTools {
+		schema, _ := json.Marshal(t.InputSchema())
+		if err := s.m.pg.RefreshToolDefaultsIfCJK(t.Name(), t.Description(), schema); err != nil {
+			log.Printf("[tools] i18n refresh %s failed: %v", t.Name(), err)
+		}
+	}
+	_ = s.m.pg.SetSetting(flag, "true")
+	log.Printf("[tools] refreshed legacy Chinese system tool descriptions/schemas to English (one-time)")
 }
 
 // unbindGoalMetDefault removes goal_met's default "planner" binding ONCE (guarded by
@@ -777,6 +809,33 @@ func (s *Server) seedReporterAgent() {
 		log.Printf("[reporter] failed to create trigger: %v", err)
 	}
 	log.Printf("[reporter] seeded 'Report Writer' agent + finding trigger")
+}
+
+// upgradeReporterAgentI18nEn updates legacy Chinese reporter agent name,
+// description, and trigger message to English on existing databases (one-time).
+func (s *Server) upgradeReporterAgentI18nEn() {
+	const flag = "reporter_i18n_en_v1"
+	if v, _, _ := s.m.pg.GetSetting(flag); v == "true" {
+		return
+	}
+	if _, err := s.m.pg.Exec(`
+UPDATE agents SET name=$1, description=$2
+WHERE key='reporter' AND (name ~ '[一-龥]' OR description ~ '[一-龥]')`,
+		"Report Writer",
+		"Vulnerability report writer: automatically triggered when a finding is discovered, inspects evidence and execution traces, and writes a Markdown report.",
+	); err != nil {
+		log.Printf("[reporter] failed to migrate agent i18n: %v", err)
+		return
+	}
+	if _, err := s.m.pg.Exec(`
+UPDATE agent_triggers SET tool_call_message=$1
+WHERE agent_key='reporter' AND tool_call_message ~ '[一-龥]'`,
+		reporterToolCallMessage,
+	); err != nil {
+		log.Printf("[reporter] failed to migrate trigger i18n: %v", err)
+		return
+	}
+	_ = s.m.pg.SetSetting(flag, "true")
 }
 
 // seedAutoReportFindingBinding adds "auto" to report_finding's binding ONCE so
