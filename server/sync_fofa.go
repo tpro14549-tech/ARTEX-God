@@ -104,10 +104,10 @@ func (s *Server) fofaGet(ctx context.Context, email, key, path string, extra url
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
-		return fmt.Errorf("FOFA 认证失败（HTTP %d），请检查 email / key", resp.StatusCode)
+		return fmt.Errorf("FOFA authentication failed (HTTP %d), please check email / key", resp.StatusCode)
 	}
 	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("FOFA 返回 HTTP %d", resp.StatusCode)
+		return fmt.Errorf("FOFA returned HTTP %d", resp.StatusCode)
 	}
 	return json.NewDecoder(resp.Body).Decode(out)
 }
@@ -126,7 +126,7 @@ func (s *Server) fofaSearch(ctx context.Context, email, key, query string, size,
 	if out.Error {
 		msg := out.Errmsg
 		if msg == "" {
-			msg = "FOFA 查询失败"
+			msg = "FOFA query failed"
 		}
 		return out, fmt.Errorf("%s", msg)
 	}
@@ -144,7 +144,7 @@ func (s *Server) fofaProbe(ctx context.Context, email, key string) error {
 	}
 	if out.Error {
 		if out.Errmsg == "" {
-			out.Errmsg = "账号校验失败"
+			out.Errmsg = "account verification failed"
 		}
 		return fmt.Errorf("%s", out.Errmsg)
 	}
@@ -331,7 +331,7 @@ func (s *Server) syncFofaRun(w http.ResponseWriter, r *http.Request) {
 	for page := 1; imported < target; page++ {
 		resp, err := s.fofaSearch(ctx, email, key, query, pageSize, page)
 		if err != nil {
-			errs = append(errs, fmt.Sprintf("第 %d 页拉取失败: %v", page, err))
+			errs = append(errs, fmt.Sprintf("page %d fetch failed: %v", page, err))
 			break
 		}
 		if page == 1 {
@@ -370,10 +370,10 @@ func (s *Server) syncFofaRun(w http.ResponseWriter, r *http.Request) {
 	}
 	var collection map[string]any
 	if cid, err := s.m.pg.UpsertCollection(name, query, "fofa"); err != nil {
-		errs = append(errs, "创建合集失败: "+err.Error())
+		errs = append(errs, "failed to create collection: "+err.Error())
 	} else {
 		if err := s.m.pg.AddCollectionMembers(cid, memberIDs); err != nil {
-			errs = append(errs, "合集写入成员失败: "+err.Error())
+			errs = append(errs, "failed to add members to collection: "+err.Error())
 		}
 		collection = map[string]any{"id": cid, "name": name, "members": len(memberIDs)}
 	}
@@ -431,7 +431,7 @@ func fofaIngest(as *db.AssetStore, row []string, synced map[string]int) (assetID
 			synced["ip"]++
 			add(id)
 		} else {
-			errStr = "IP " + ip + " 入库失败: " + err.Error()
+			errStr = "failed to store IP " + ip + ": " + err.Error()
 		}
 	}
 
@@ -458,7 +458,7 @@ func fofaIngest(as *db.AssetStore, row []string, synced map[string]int) (assetID
 				synced["service"]++
 				add(id)
 			} else {
-				errStr = "HTTP 服务 " + u + " 入库失败: " + err.Error()
+				errStr = "failed to store HTTP service " + u + ": " + err.Error()
 			}
 		}
 	} else if protocol != "" && portStr != "" {

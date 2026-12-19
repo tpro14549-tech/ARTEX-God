@@ -50,7 +50,7 @@ func StatusOf(err error) int {
 
 func Normalize(rules []Rule) ([]Rule, error) {
 	if len(rules) > MaxRules {
-		return nil, fmt.Errorf("错误处理规则最多 %d 条", MaxRules)
+		return nil, fmt.Errorf("at most %d error handling rules are allowed", MaxRules)
 	}
 	out := make([]Rule, 0, len(rules))
 	seen := make(map[string]struct{}, len(rules))
@@ -58,25 +58,25 @@ func Normalize(rules []Rule) ([]Rule, error) {
 		key := strings.ToLower(strings.TrimSpace(rule.Status))
 		if len(key) == 3 && key[1:] == "xx" {
 			if key[0] < '1' || key[0] > '5' {
-				return nil, fmt.Errorf("第 %d 条规则的状态码族无效", i+1)
+				return nil, fmt.Errorf("rule %d has an invalid status code family", i+1)
 			}
 		} else {
 			n, err := strconv.Atoi(key)
 			if err != nil || n < 100 || n > 599 {
-				return nil, fmt.Errorf("第 %d 条规则的状态码无效", i+1)
+				return nil, fmt.Errorf("rule %d has an invalid status code", i+1)
 			}
 			key = strconv.Itoa(n)
 		}
 		switch rule.Action {
 		case ActionRetry, ActionFailover, ActionReject:
 		default:
-			return nil, fmt.Errorf("第 %d 条规则的处理动作无效", i+1)
+			return nil, fmt.Errorf("rule %d has an invalid action", i+1)
 		}
 		if key == "413" && rule.Action != ActionReject {
-			return nil, fmt.Errorf("413 表示请求上下文过长，只能设置为直接报错")
+			return nil, fmt.Errorf("413 means request context too long and can only be set to reject")
 		}
 		if _, ok := seen[key]; ok {
-			return nil, fmt.Errorf("状态码规则 %s 重复", key)
+			return nil, fmt.Errorf("duplicate status code rule %s", key)
 		}
 		seen[key] = struct{}{}
 		rule.Status = key

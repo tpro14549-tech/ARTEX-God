@@ -42,10 +42,10 @@ type triggerReq struct {
 // at least one condition, and on_tool_call requires a non-empty tool set.
 func validateTrigger(req *triggerReq) string {
 	if req.IntervalSec == 0 && !req.OnFinding && !req.OnGoalMet && !req.OnTaskTimeout && !req.OnToolCall && !req.OnTaskCreate {
-		return "至少选择一种触发条件(定时/发现finding/目标达成/任务超时/工具调用/任务创建)"
+		return "select at least one trigger condition (interval / on_finding / on_goal_met / on_task_timeout / on_tool_call / on_task_create)"
 	}
 	if req.OnToolCall && len(req.ToolNames) == 0 {
-		return "工具调用触发至少选择一个工具"
+		return "select at least one tool for tool-call trigger"
 	}
 	return ""
 }

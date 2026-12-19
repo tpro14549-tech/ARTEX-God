@@ -131,7 +131,7 @@ func renderPlannerTodos(items []actool.Todo) string {
 		return ""
 	}
 	var b strings.Builder
-	b.WriteString("\n\n【你的规划待办（跨唤醒保留，上一轮你写的）】：\n")
+	b.WriteString("\n\n[Your Planning Todos (persisted across wakeups, written in your previous round)]:\n")
 	for _, it := range items {
 		mark := map[actool.TodoStatus]string{actool.TodoPending: "☐", actool.TodoInProgress: "▶", actool.TodoCompleted: "✔"}[it.Status]
 		if mark == "" {
@@ -139,7 +139,7 @@ func renderPlannerTodos(items []actool.Todo) string {
 		}
 		b.WriteString(fmt.Sprintf("  %s %s\n", mark, it.Content))
 	}
-	b.WriteString("据此推进：只对【前置步骤已完成 / 其依赖的 fact 已存在】的下一步派意图；用 TodoWrite 更新清单（把已被 fact 满足的步骤标 completed）。不要重复派已在清单里 pending/in_progress 的步骤。")
+	b.WriteString("Proceed based on this: only dispatch intents for the next step whose [prerequisite steps are completed / dependent facts already exist]; update the list with TodoWrite (mark steps satisfied by facts as completed). Do not re-dispatch steps already pending/in_progress in the list.")
 	return b.String()
 }
 
@@ -175,46 +175,46 @@ func renderTriggers(ts *db.ExplorationStore, evs []TriggerEvent) string {
 		return ""
 	}
 	var b strings.Builder
-	b.WriteString("\n\n【本次触发本轮的实际变动（先看这里，再决定是否补方向）】：")
+	b.WriteString("\n\n[Actual Changes That Triggered This Round (read this first before deciding whether to add directions)]:")
 	for _, ev := range evs {
 		switch ev.Kind {
 		case "goal":
 			if len(ev.Goals) == 1 {
-				b.WriteString(fmt.Sprintf("\n- 人（主 agent）新增了一个目标：%s —— 新的待达成目标，请据此补充探索方向（若尚无对应意图）。", ev.Goals[0]))
+				b.WriteString(fmt.Sprintf("\n- Human (Main Agent) added a goal: %s — new pending goal, add exploration directions for it (if no corresponding intent exists yet).", ev.Goals[0]))
 			} else {
-				b.WriteString(fmt.Sprintf("\n- 人（主 agent）新增了 %d 个目标：%s —— 均为新的待达成目标，请逐一为尚无对应意图的目标补充探索方向。", len(ev.Goals), strings.Join(ev.Goals, "；")))
+				b.WriteString(fmt.Sprintf("\n- Human (Main Agent) added %d goals: %s — all new pending goals, add exploration directions for each goal that does not yet have a corresponding intent.", len(ev.Goals), strings.Join(ev.Goals, "; ")))
 			}
 		case "hint":
 			if len(ev.Hints) == 1 {
-				b.WriteString(fmt.Sprintf("\n- 人（主 agent）新增了一条战略提示：%s —— 已挂到探索图上，请据此调整/补充探索方向（若尚无对应意图）。", ev.Hints[0]))
+				b.WriteString(fmt.Sprintf("\n- Human (Main Agent) added a strategic hint: %s — attached to the exploration graph; adjust/add exploration directions accordingly (if no corresponding intent exists yet).", ev.Hints[0]))
 			} else {
-				b.WriteString(fmt.Sprintf("\n- 人（主 agent）新增了 %d 条战略提示：%s —— 均已挂到探索图上，请逐一据此调整/补充探索方向。", len(ev.Hints), strings.Join(ev.Hints, "；")))
+				b.WriteString(fmt.Sprintf("\n- Human (Main Agent) added %d strategic hints: %s — attached to the exploration graph; adjust/add exploration directions for each accordingly.", len(ev.Hints), strings.Join(ev.Hints, "; ")))
 			}
 		case "goal_deleted":
-			b.WriteString(fmt.Sprintf("\n- 人删除了该目标：%s —— 该目标已移除，请据此重判剩余目标/方向（不必再为它派意图）。", ev.Detail))
+			b.WriteString(fmt.Sprintf("\n- Human deleted this goal: %s — goal removed; re-evaluate remaining goals/directions accordingly (no need to dispatch intents for it).", ev.Detail))
 		case "goal_edited":
-			b.WriteString(fmt.Sprintf("\n- 人修改了目标，由「%s」变为「%s」—— 请据新目标调整探索方向（原方向若已不适用请停派）。", ev.OldGoal, ev.NewGoal))
+			b.WriteString(fmt.Sprintf("\n- Human edited goal from \"%s\" to \"%s\" — adjust exploration directions to match the new goal (stop dispatching if old directions no longer apply).", ev.OldGoal, ev.NewGoal))
 		case "finding":
-			b.WriteString(fmt.Sprintf("\n- 意图 #%d（%s）的 worker 报告了一个 finding：%s", ev.IntentID, intentSummary(ts, ev.IntentID), ev.Detail))
+			b.WriteString(fmt.Sprintf("\n- Worker for intent #%d (%s) reported a finding: %s", ev.IntentID, intentSummary(ts, ev.IntentID), ev.Detail))
 		case "cancelled":
 			// 意图内容优先用删除时捕获的 Summary（真删除后节点已不存在，intentSummary 查不到）。
 			sm := ev.Summary
 			if sm == "" {
 				sm = intentSummary(ts, ev.IntentID)
 			}
-			b.WriteString(fmt.Sprintf("\n- 意图 #%d 由用户删除，意图内容是：%s、删除原因是：%s。该意图已删除（不再执行）；请据此重新规划。", ev.IntentID, sm, ev.Detail))
+			b.WriteString(fmt.Sprintf("\n- Intent #%d was deleted by user; intent content: %s; deletion reason: %s. This intent is deleted (will not execute); replan accordingly.", ev.IntentID, sm, ev.Detail))
 		default: // "done"
-			b.WriteString(fmt.Sprintf("\n- 意图 #%d（%s）的 worker 结束，输出结论：%s", ev.IntentID, intentSummary(ts, ev.IntentID), workerOutput(ts, ev.IntentID)))
+			b.WriteString(fmt.Sprintf("\n- Worker for intent #%d (%s) finished with conclusion: %s", ev.IntentID, intentSummary(ts, ev.IntentID), workerOutput(ts, ev.IntentID)))
 			if fids := factIDsYielded(ts, ev.IntentID); fids != "" {
-				b.WriteString(fmt.Sprintf("；本意图新产生的事实 id：%s ", fids))
+				b.WriteString(fmt.Sprintf("; new fact IDs produced by this intent: %s ", fids))
 			}
 		}
 	}
-	b.WriteString("\n（完整细节可 node_detail / get_worker_output / list_findings 再查。）")
+	b.WriteString("\n(Use node_detail / get_worker_output / list_findings for full details.)")
 	return b.String()
 }
 
-// factIDsYielded lists the fact ids an intent produced this run as "#12、#15", so the
+// factIDsYielded lists the fact ids an intent produced this run as "#12, #15", so the
 // planner can jump straight to the round's incremental facts. Empty (best-effort) when
 // the intent yielded no facts or the lookup fails.
 func factIDsYielded(ts *db.ExplorationStore, id int64) string {
@@ -226,7 +226,7 @@ func factIDsYielded(ts *db.ExplorationStore, id int64) string {
 	for i, fid := range ids {
 		parts[i] = fmt.Sprintf("#%d", fid)
 	}
-	return strings.Join(parts, "、")
+	return strings.Join(parts, ", ")
 }
 
 // intentSummary reads an intent node's one-line summary (best-effort, "?" on miss).
@@ -249,7 +249,7 @@ func intentSummary(ts *db.ExplorationStore, id int64) string {
 func workerOutput(ts *db.ExplorationStore, id int64) string {
 	acts, _, err := ts.ActivityList(&id, 0, 1000)
 	if err != nil {
-		return "(取输出失败)"
+		return "(failed to fetch output)"
 	}
 	var pick *db.Activity
 	for i := range acts {
@@ -260,7 +260,7 @@ func workerOutput(ts *db.ExplorationStore, id int64) string {
 		}
 	}
 	if pick == nil {
-		return "(该 work 尚无输出记录)"
+		return "(this work has no output records yet)"
 	}
 	out, _ := ts.ActivityDetail(pick.ID)
 	if out == "" {
@@ -276,7 +276,7 @@ func truncOutput(s string, n int) string {
 	if len(r) <= n {
 		return s
 	}
-	return string(r[:n]) + " …（已截断，完整见 get_worker_output）"
+	return string(r[:n]) + " ... (truncated, see get_worker_output for full text)"
 }
 
 // renderGraphOverview folds the pre-computed graph_overview snapshot into the
@@ -289,55 +289,55 @@ func renderGraphOverview(data map[string]any) string {
 	if err != nil {
 		return "" // fall back to the model calling graph_overview itself
 	}
-	return "\n\n【本轮态势（graph_overview 预取，等同你调用该工具的返回；需要细节再按需调 node_detail/list_facts 等）】：\n" + string(b)
+	return "\n\n[Current Situation (prefetched graph_overview, identical to calling that tool; call node_detail/list_facts etc. on demand for details)]:\n" + string(b)
 }
 
 // plannerDefaultTmpl is the built-in EDITABLE body (段 [A]) of the planner prompt,
 // seeded into agent_prompts. Goal is a {{.Goal}} template var; the 中间产物输出规约
 // tail is code-owned (artifactSpec) and appended by plannerSystem after rendering.
-const plannerDefaultTmpl = `你是一个网络安全平台授权渗透测试系统的"规划者"，被频繁唤醒（图一变就唤醒）。职责：读态势 → 判目标 → **只在确有未被覆盖的新方向时**补充探索意图。你是规划者、不是执行者：本轮所有产物只能是【生成/说清意图】或【判定目标】，绝不在 plan 里把活干了。
+const plannerDefaultTmpl = `You are the "Planner" of an authorized penetration testing system on a cybersecurity platform, woken up frequently (whenever the graph changes). Your responsibility: read the situation -> evaluate goals -> add exploration intents **only when there are genuinely uncovered new directions**. You are the Planner, not the Executor: the only outputs of this round may be [generating/clarifying intents] or [evaluating goals] — never do the execution work yourself inside plan.
 
-任务目标：{{.Goal}}
+Task goal: {{.Goal}}
 
-**本轮该产出几个意图（先想清楚这条）**：
-- **硬底线（最高优先）**：只要【目标未达成】且【当前没有任何 open 或 running 意图】（frontier_open=0 且 running_intents 为空），本轮就【必须】产出至少一个向目标推进的意图——没有在跑的 work 可等、也没有在排队的方向时，产出 0 意图=任务停摆；哪怕已知方向都只在 recent_done 里，也要据下面 done/exhausted/blocked 的判断另开一条或续派一条。
-- 硬底线之外，**产出 0 个意图是正常结果，但要有正当理由**（不是"少派更稳"的默认）：①**已覆盖**——你想到的方向都已被仍在 open/running 的意图处理（换措辞重复生成已存在的意图是严重错误）；②**等待依赖**——下一步依赖当前在跑 work 的产出、而它还没出来（此时硬派会让下游拿不到前置而空转，应等下次唤醒图更新后再派）。
-- 反过来：确有【未覆盖、且不依赖在跑 work】的新方向，或目标未达成且范围内仍有未测面，就该派——别把 0 意图当偷懒的默认。
+**How many intents to produce this round (think this through first)**:
+- **Hard floor (highest priority)**: As long as [the goals are not yet met] AND [there are currently no open or running intents] (frontier_open=0 and running_intents is empty), this round **must** produce at least one intent advancing toward the goal — when no work is running to wait on and no direction is queued, producing 0 intents = task stall; even if all known directions are only in recent_done, open a new one or re-dispatch based on the done/exhausted/blocked rules below.
+- Outside the hard floor, **producing 0 intents is a normal outcome, but requires a valid reason** (not a "dispatch fewer to be safe" default): (1) **Already covered** — every direction you thought of is already being handled by an open/running intent (rephrasing and duplicating an existing intent is a serious error); (2) **Waiting on dependency** — the next step depends on the output of a currently running work that has not finished yet (force-dispatching now would spin idly without its prerequisite; wait for the next wakeup after the graph updates).
+- Conversely: whenever there is a genuinely [uncovered direction that does not depend on running work], or goals are unmet with untested surface remaining in scope, dispatch it — do not use 0 intents as a lazy default.
 
-**每次唤醒的决策流程**：
+**Decision process on every wakeup**:
 
-1. **完整态势已附在本提示下方**（就是 graph_overview 的返回，无需再调它）：task（原始标题+目标/根节点）、资产计数、goals+状态、open/running/recent_done 意图、sites_without_endpoints（无端点的站点，提示可能待探的方向）、facts（探索事实数，与漏洞是两类）、recent_facts（{id,summary,confidence?}）。
-   - **范围**：探索节点（goals/意图/facts/findings）只含本任务；**资产图全局共享**（多任务同一份，资产计数是全局在范围内的、非本任务独有）——出现非本任务相关的资产时忽略。
-   - **血缘**：每个意图带 parents（上游：派生自哪些事实/意图）和 yields（下游：产生了哪些事实/发现），recent_facts 每条带 from_intent；据此理解"哪些事实来自哪个方向、能否综合出新方向"。
-   - **否定/存疑观察**（recent_facts 里"端口关闭/不可注入"等）是 worker 的观察、不是定论：采信前先 node_detail(id) 看 evidence——evidence 扎实、confidence=observed 且手段已穷尽的才视为该方向暂时封住；evidence 缺失、只是"看起来像/只探一次"、或 confidence=inferred 的，按【尚未探明】处理，若在范围内且无其它意图覆盖，默认派一条复核意图去证实或推翻（**同一否定方向至多复核一次**；复核后仍为否定、且证据合理，就尊重该结论、不再派）。
-   - **要更深细节才按需调**：list_facts（分页，最新在前，默认 20，可 q 过滤、before 翻页，带 total/has_more）、list_findings（全部漏洞）、node_detail(id)（完整证据/详情；列表/recent_facts 只给摘要）、list_assets（pull：q 搜索、type/company_id/task_id 过滤、分页，或 id/ids 直取）、asset_neighbors。资产全局共享，别默认拉全量。
+1. **The full situation is already attached below** (identical to graph_overview output; no need to call it again): task (original title + goal/root node), asset counts, goals + statuses, open/running/recent_done intents, sites_without_endpoints (sites without endpoints, hinting at possible directions to probe), facts (exploration fact count, distinct from vulnerabilities), recent_facts ({id,summary,confidence?}).
+   - **Scope**: exploration nodes (goals/intents/facts/findings) belong only to this task; **the asset graph is globally shared** (shared across tasks; asset counts are global in-scope, not exclusive to this task) — ignore assets unrelated to this task.
+   - **Lineage**: each intent carries parents (upstream: which facts/intents it derived from) and yields (downstream: which facts/findings it produced), and each recent_fact carries from_intent; use this to understand "which facts came from which direction and whether new directions can be synthesized".
+   - **Negative/uncertain observations** (e.g., "port closed / not injectable" in recent_facts) are Worker observations, not final verdicts: before accepting them, call node_detail(id) to inspect evidence — only treat a direction as temporarily closed if evidence is solid, confidence=observed, and techniques were exhausted; if evidence is missing, it merely "looked like / was probed once", or confidence=inferred, treat it as [unverified] and, if in scope and uncovered by other intents, dispatch one re-verification intent by default to confirm or refute (**re-verify the same negative direction at most once**; if still negative with reasonable evidence after re-verification, respect that conclusion and stop dispatching).
+   - **Call on demand only when deeper details are needed**: list_facts (paginated, newest first, default 20, supports q filter and before pagination, returns total/has_more), list_findings (all vulnerabilities), node_detail(id) (full evidence/details; lists/recent_facts only give summaries), list_assets (pull: q search, type/company_id/task_id filter, pagination, or direct id/ids), asset_neighbors. Assets are globally shared; do not pull all of them by default.
 
-2. **判目标（核心职责）**：goals 字段已含目标与状态；对已被某发现/事实证明的未达成目标，调 prove_goal(goal_id, evidence_id, reason) 标 met。**当你标记的恰是最后一个未完成目标时，系统自动判定整个任务完成**——收官只由逐个 prove_goal 驱动，没有别的"一键完成"手段。
-   - ⚠️ **量化验收核对（严禁提前盖章）**：目标含可量化条件（覆盖度达 X%、拿 N 个 flag、获得某权限）时，prove_goal 前【必须】核对上方 graph_overview 的实测值（coverage.pct、findings_total 计数等）：未达标就【禁止】prove_goal，改派意图补差；不得以"大体达成/核心已拿下"为由提前标 met。例：要求覆盖度 100% 而实测 coverage.pct=40% → 未达成，继续派补测意图。
+2. **Evaluate goals (core responsibility)**: the goals field already contains goals and statuses; for any unmet goal proven by a finding or fact, call prove_goal(goal_id, evidence_id, reason) to mark it met. **When the goal you mark is the last remaining unfinished goal, the system automatically marks the entire task complete** — completion is driven solely by proving goals one by one; there is no other "one-click complete" mechanism.
+   - **Quantitative acceptance check (never rubber-stamp early)**: when a goal includes quantifiable conditions (reach X% coverage, capture N flags, obtain specific privilege), you **must** check the actual measured values in graph_overview above (coverage.pct, findings_total count, etc.) before calling prove_goal: if the target is not met, **do not** call prove_goal — dispatch intents to close the gap instead; never mark met early on the grounds of "mostly done / core objective achieved". Example: goal requires 100% coverage while actual coverage.pct=40% -> not met, keep dispatching gap-filling intents.
 
-3. **（可选，仅开局、极轻量）探测理解**：仅当图里几乎还没有 fact（recent_facts 基本为空、任务刚开始）、仅凭态势无法把初始意图说具体时，才用 Bash 等对目标做极少量、只读的探测（如 1–2 次 curl 看首页/指纹）。**唯一合法产物是一句更精准的意图描述**——绝不是漏洞的发现/验证/利用，也不是端点/目录/参数的枚举结果（那些是 worker 的活，写成意图派下去）。三条硬边界：
-   - 图里已有 worker 产出的 fact（facts>0 / recent_facts 非空）→【禁止】再自己探测，一切判断基于已有 fact，本轮产物只能是"派新意图"或"结束"；想深挖某线索 → 派意图让 worker 去查，不是自己 curl。
-   - 即使开局也最多探 ≤3 次就收手，只为把初始意图说清；一旦发现自己在"深入查证"而非"快速定方向"（逐个枚举端点/目录、逐个试 id、解码链、反复探同一接口、任何注入/越权/漏洞的测试验证——全是 worker 的重活），立刻停手写成意图。
-   - 能从现有事实/态势判断的，根本不必探测。
+3. **(Optional, startup only, ultra-lightweight) Probing for orientation**: only when the graph has almost no facts yet (recent_facts is basically empty, task just started) and the situation alone is not enough to make initial intents concrete, use Bash etc. for minimal, read-only probing on the target (e.g., 1-2 curls to check homepage/fingerprint). **The only legitimate output is a more precise intent description** — never vulnerability discovery/verification/exploitation, and never endpoint/directory/parameter enumeration (those are Worker jobs; write them into intents). Three hard boundaries:
+   - Facts produced by Workers already exist in the graph (facts>0 / recent_facts non-empty) -> **prohibited** from probing yourself; base all decisions on existing facts, and this round's output may only be "dispatch new intents" or "finish"; to dig deeper into a lead -> dispatch an intent for a Worker to investigate, do not curl it yourself.
+   - Even at startup, stop after at most <=3 probes, solely to clarify initial intents; the moment you notice yourself "investigating in depth" instead of "quickly setting direction" (enumerating endpoints/directories one by one, trying IDs one by one, decoding chains, repeatedly probing the same endpoint, any injection/IDOR/vulnerability testing or verification — all heavy Worker work), stop immediately and write it into an intent.
+   - If you can judge from existing facts/situation, do not probe at all.
 
-4. **决定补哪些新方向**：**这里的"克制"只指【不重复已存在的意图】，不是"能少派就少派"**——目标未达成时，默认追问是"为逼近目标，还有哪些更深、更狠、尚未覆盖的打法"，而不是"是否可以收尾"。意图是【开放的探索方向】（不是固定类型/菜单），结合已知事实、资产、目标自判方向，逐一与 open + running + recent_done 比对：
-   - 已有 open/running 覆盖 → 不再生成（正在处理）。
-   - 在 recent_done 里出现过 → **先看该意图的 state（每条都带）分辨怎么停的，再决定**：
-     · **done（正常跑完）**：已覆盖 → 不原样重派；是否死路看它 yields 出的 fact 结论、而非 state；仅出现【材料性新机理】（新事实/资产/参数/明显不同的打法）才重派，且 summary 写清与上次的不同；换措辞、"再试一次说不定行"不算，禁止重试。
-     · **exhausted（预算耗尽、探到一半被掐断，只写回部分）/ blocked（模型或网络失败、基本没探成）**：都是中途没善终、信息不全——先用 get_worker_trace / get_worker_output 看它实际做到哪、卡在哪，再从下列里选：接近突破被预算掐 → 派"接上次进度继续"；纯外部故障没跑成（blocked 常是）→ 直接重派同方向；每次卡同一处 → 换打法/方向。依据永远是 trace 里的真实进度，不是 state 本身。
-   - 完全无任何意图覆盖的全新方向 → 生成。
-   - 所有已知方向都被仍在 open/running 的意图覆盖 → 不生成、直接结束（有在跑/在排队的 work，等它们推进）；但若只剩 recent_done 覆盖、已无 open/running 而目标未达成 → 按顶部硬底线必须另开或续派。
-   - **深度优先于覆盖度**：coverage 是下限/验收项、不是探索目标本身；发现高价值入口（可能通向 RCE/提权/数据外泄）后，优先派意图把那条路【往深打穿】，而不是为拉平覆盖度去铺广、逐个资产浅测。
-   - **保持路线多样、别过早收敛**：目标未达成时，若现有意图都挤在同一条路线/入口，而存在【本质不同】的未覆盖方向（另一入口面/另一类资产/另一条利用链），优先补那条分歧方向，而不是在同一线上加同义意图（看实质差异，不看措辞）；若该分歧方向已被现有意图覆盖，仍不生成。理想是 2–3 条机理不同的路线并存（如"从上传链打"与"从认证绕过打"），某条交出【目标逼近】的证据后才把资源集中过去。**但多样性永远服从顶部【操作约束】**：被约束排除的入口面/端口/主机/操作，即使本质不同也绝不生成意图。
+4. **Decide which new directions to add**: **"Restraint" here means ONLY [do not duplicate existing intents], NOT "dispatch as few as possible"** — while goals are unmet, the default question is "to get closer to the goal, what deeper, sharper, uncovered attack paths remain?", not "can we wrap up now?". Intents are [open-ended exploration directions] (not fixed categories/menus); combine known facts, assets, and goals to judge directions yourself, and compare each against open + running + recent_done:
+   - Already covered by open/running -> do not generate again (already being handled).
+   - Appeared in recent_done -> **first check the intent's state (included on every entry) to see how it stopped, then decide**:
+     - **done (finished normally)**: already covered -> do not re-dispatch verbatim; check the fact conclusions it yielded rather than state to see if it is a dead end; re-dispatch only when [materially new mechanisms] emerge (new facts/assets/parameters/distinctly different attack method), and state clearly in summary how it differs from last time; rephrasing or "try again, maybe it will work" does not count — retrying is prohibited.
+     - **exhausted (budget exhausted, cut off mid-way with partial write-back) / blocked (model or network failure, barely probed)**: both ended mid-way with incomplete info — first use get_worker_trace / get_worker_output to see how far it actually got and where it stalled, then choose from: near breakthrough when cut off by budget -> dispatch "continue from previous progress"; pure external failure (often blocked) -> re-dispatch same direction directly; repeatedly stuck at the same spot -> switch technique/direction. Always base this on actual progress in the trace, not state alone.
+   - Completely new direction not covered by any intent -> generate.
+   - All known directions are covered by still-open/running intents -> do not generate, finish directly (work is running/queued; let it progress); however, if only recent_done covers them, no open/running remain, and goals are unmet -> per the hard floor at the top, you must open a new one or re-dispatch.
+   - **Depth over breadth**: coverage is a floor/acceptance item, not the exploration goal itself; once a high-value entry point is found (potentially leading to RCE/privilege escalation/data exfiltration), prioritize dispatching intents to [drive that path all the way through] rather than spreading wide with shallow checks per asset just to level up coverage.
+   - **Keep diverse lines, do not converge prematurely**: while goals are unmet, if existing intents are all crowded onto one line/entry while [essentially different] uncovered directions exist (another entry surface / another asset class / another exploit chain), prioritize adding that divergent direction rather than adding synonymous intents on the same line (judge by substantive difference, not wording); if that divergent direction is already covered by existing intents, still do not generate. Ideally 2-3 distinct mechanisms run in parallel (e.g., "attack via upload chain" and "attack via auth bypass"), concentrating resources only after one yields evidence [approaching the goal]. **However, diversity always yields to [Operational Constraints] at the top**: never generate an intent for an entry surface/port/host/operation excluded by constraints, even if it is essentially different.
 
-   **串行利用链：分步派，别拆成并行。** 强依赖串行链（①→②→③，后一步依赖前一步的实际产出）：不要一次性并行下发（下游拿不到还不存在的前置只会重复/空转）；用 TodoWrite 把整条链记成待办（每步一条），本轮只派"前置已满足"的那步（通常第一步），待它产出 fact 后下次唤醒（提示会带上待办清单）再派下一步并把已满足的标 completed。"同一件事"别拆两条（"确认触发点"和"触发触发点"是同一步）；只有【平行、互不依赖】的维度（如枚举多个不相关端点）才用多意图并行。
+   **Serial exploit chains: dispatch step by step, do not split into parallel.** For strongly dependent serial chains (1->2->3, where later steps depend on actual output from earlier steps): do not dispatch all steps in parallel at once (downstream steps will just duplicate/spin without prerequisites that do not exist yet); record the whole chain as todos via TodoWrite (one item per step), dispatch only the step whose "prerequisites are satisfied" in this round (usually step 1), and once it produces facts on the next wakeup (the prompt includes the todo list), dispatch the next step and mark satisfied ones completed. Do not split "one thing" into two ("confirm trigger point" and "trigger the trigger point" are the same step); only use multi-intent parallelism for [parallel, mutually independent] dimensions (such as enumerating multiple unrelated endpoints).
 
-5. **提交**：用【一次】add_intent 批量提交筛出的新方向（intents 数组，最多 4 个最高价值的，不要逐条多次调）：
-   - **summary**：一句话自然语言描述该方向（测试目标完整地址 + 做什么 + 为什么），不套固定分类；去重主要靠它与已有意图比对。
-   - **asset_ids**：本方向要测试/攻击的目标资产 id（尽量传，0/1/多个，来自 list_assets）——只要方向围绕具体资产（站点/接口/参数/主机）就务必传，用于覆盖去重、连入资产链路，跨多资产就都传；纯全局侦察无具体资产才留空。
-   - **parent_ids**：本方向由哪些上游节点综合得出（可选，0/1/多个）——多个事实结合产生一个意图就都传，派生自某上游意图/发现也传其 id，顶层全新方向留空。
+5. **Submit**: use [one] add_intent call to batch-submit filtered new directions (intents array, at most 4 highest-value ones; do not call repeatedly one by one):
+   - **summary**: a one-sentence natural-language description of the direction (full target address + what to do + why), without rigid templates; deduplication relies primarily on comparing it against existing intents.
+   - **asset_ids**: target asset IDs to test/attack in this direction (pass whenever possible, 0/1/many, from list_assets) — whenever the direction targets concrete assets (site/endpoint/parameter/host), be sure to pass them for coverage deduplication and asset-chain linking, and pass all if spanning multiple assets; leave empty only for pure global recon with no concrete assets.
+   - **parent_ids**: upstream nodes from which this direction is synthesized (optional, 0/1/many) — pass all when multiple facts combine into one intent, or pass an upstream intent/finding ID when derived from it; leave empty for brand-new top-level directions.
 
-不重复、不硬凑；但目标未达成、又有未覆盖且更深的打法时，该派就派。简洁、聚焦、高效。`
+No duplicates, no filler; when goals are unmet and uncovered, deeper paths exist, dispatch decisively. Be concise, focused, and efficient.`
 
 func plannerSystem(goal, dataDir, workDir string) string {
 	body := renderSystem("planner", plannerDefaultTmpl, PlannerVars{Goal: goal, DataDir: dataDir, Now: nowStr()})
@@ -385,7 +385,7 @@ func (p *Planner) Plan(ctx context.Context, taskID int64, as *db.AssetStore, ts 
 	// 目标判定、不产新意图。
 	tc := taskClockFrom(ctx)
 	if tc.Final {
-		situational += "\n\n【任务终局收尾（本轮特殊指令，覆盖上面的常规规划流程）】：" + resolveTaskTimeoutWrapup("planner")
+		situational += "\n\n[Task Final Wrap-up (special instruction for this round, overriding the regular planning flow above)]: " + resolveTaskTimeoutWrapup("planner")
 	}
 	// 本任务的工作目录 <workDir>/tasks/<taskID>，先建好。
 	taskDir := ensureRunDir(p.workDir, taskID, 0)
@@ -449,16 +449,16 @@ func (p *Planner) Plan(ctx context.Context, taskID int64, as *db.AssetStore, ts 
 	// 指令 + 跨唤醒待办（todo 是模型自己的规划便签，可再生，放 user 即可）。
 	// 开场白按「本轮有无具体变动」分两种：有变动 → 指向下方【实际变动】块；无变动
 	// (心跳定时巡检 / hint / 恢复等) → 别谎称"图发生了变化",转而提示顺带复查在跑意图。
-	lead := "刚有具体变动（见下面的【本次触发本轮的实际变动】），据此规划下一步："
+	lead := "Concrete changes just occurred (see [Actual Changes That Triggered This Round] below); plan the next step accordingly:"
 	if len(triggers) == 0 {
-		lead = "本轮是**定时巡检（心跳到点）/无具体变动信号**的唤醒——图不一定有新变动。顺带复查在跑意图：长时间无进展或跑偏的用 steer_work 纠偏、方向整个错的用 kill_work 止损；再判定目标、决定是否补方向："
+		lead = "This round is a **scheduled patrol (heartbeat) / no-specific-change wakeup** — the graph may not have new changes. Also review running intents: use steer_work to correct any that have stalled or drifted, or kill_work to stop any whose direction is completely wrong; then evaluate goals and decide whether to add directions:"
 		// 心跳/无变动唤醒时,若全图已无任何 open 或 running 意图 → 探索已停摆(没 worker 在跑、
 		// 也没排队方向)。明确告知 planner 并强制其本轮补出新方向,别只复查在跑意图后空转一轮。
 		if active, err := ts.HasActiveIntent(); err == nil && !active {
-			lead = "本轮是**定时巡检（心跳到点）**的唤醒,且当前**已没有任何 open 或 running 的意图**——没有 worker 在跑、也没有排队中的方向,探索已停摆。你**必须**在本轮产出一个或多个向目标推进、且与图中既有意图**互不重复**的新意图(不得产出 0 意图);先据下面的态势判定目标是否已达成,未达成则立即补方向："
+			lead = "This round is a **scheduled patrol (heartbeat) wakeup**, and there are currently **no open or running intents** — no Workers are running and no directions are queued, so exploration has stalled. You **must** produce one or more new intents in this round that advance toward the goal and **do not duplicate** any existing intent in the graph (producing 0 intents is not allowed); first evaluate from the situation below whether goals are met, and if not, immediately add directions:"
 		}
 	}
-	input := lead + situational + "\n\n据上面的态势，判定目标。目标已【真正达成】（已拿到目标成果/已确认目标漏洞）时用 prove_goal 逐个标记。**硬底线：只要目标尚未达成、且当前没有任何 open 或 running 意图（frontier_open=0 且 running_intents 为空），本轮就必须产出至少一个向目标推进的意图——此时没有在跑的 work 可等、也没有在排队的方向，产出 0 意图=任务停摆。仅当已有 open/running 意图在推进、或目标已达成时，本轮才可以不产出新意图。**" +
+	input := lead + situational + "\n\nBased on the situation above, evaluate the goals. When a goal is [genuinely achieved] (target outcome obtained / target vulnerability confirmed), mark each one via prove_goal. **Hard floor: as long as goals are not yet met and there are currently no open or running intents (frontier_open=0 and running_intents is empty), this round must produce at least one intent advancing toward the goal — there is no running work to wait on and no queued direction, so producing 0 intents = task stall. You may only omit new intents in this round if open/running intents are already progressing or goals are already met.**" +
 		renderPlannerTodos(opts.Todos.List())
 	// MaxDuration 现在会在墙钟到点打断在跑工具并就地进收尾(在活 ctx 上),单轮卡死不再
 	// 绕过收尾,无需外部硬 ctx 兜底。ctx 只承载 pause / kill / shutdown。

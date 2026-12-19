@@ -46,7 +46,7 @@ type Member struct {
 const RankActive = int(^uint(0)>>1) - 1
 
 // ErrExhausted is returned when every member of the chain failed.
-var ErrExhausted = errors.New("LLM 轮询：所有配置均不可用")
+var ErrExhausted = errors.New("LLM pool: all profiles unavailable")
 
 // Pool is an llm.Provider that fails over across an ordered chain of members.
 // It is safe for concurrent use: members are immutable after construction and
@@ -137,7 +137,7 @@ func (p *Pool) Stream(ctx context.Context, req llm.CompletionRequest) iter.Seq2[
 				}
 				if retry {
 					d := backoff(attempt)
-					log.Printf("[llmpool] 配置 %q(%s) %v 后同配置重试 (%d/%d): %s", m.Name, m.Model, d, attempt+1, retries, trimErr(failed))
+					log.Printf("[llmpool] profile %q(%s) retrying same profile after %v (%d/%d): %s", m.Name, m.Model, d, attempt+1, retries, trimErr(failed))
 					if sleepContext(ctx, d) {
 						yield(llm.StreamEvent{}, ctx.Err())
 						return
@@ -156,19 +156,19 @@ func (p *Pool) Stream(ctx context.Context, req llm.CompletionRequest) iter.Seq2[
 				hard = decision.Hard
 			}
 			if p.health.Trip(m.ID, trimErr(failed), hard) {
-				log.Printf("[llmpool] 配置 %q(%s) 已熔断：%s", m.Name, m.Model, trimErr(failed))
+				log.Printf("[llmpool] profile %q(%s) circuit-broken: %s", m.Name, m.Model, trimErr(failed))
 			}
 			if i+1 < len(order) {
 				n := order[i+1]
-				log.Printf("[llmpool] LLM 故障转移：%q(%s) → %q(%s)，原因：%s",
+				log.Printf("[llmpool] LLM failover: %q(%s) → %q(%s), reason: %s",
 					m.Name, m.Model, n.Name, n.Model, trimErr(failed))
 			}
 		}
 		if lastErr == nil {
 			lastErr = ErrExhausted
 		}
-		log.Printf("[llmpool] 轮询链已耗尽(%d 个配置全部失败)，最后错误：%s", len(order), trimErr(lastErr))
-		yield(llm.StreamEvent{}, fmt.Errorf("%w：%v", ErrExhausted, lastErr))
+		log.Printf("[llmpool] pool exhausted (all %d profiles failed), last error: %s", len(order), trimErr(lastErr))
+		yield(llm.StreamEvent{}, fmt.Errorf("%w: %v", ErrExhausted, lastErr))
 	}
 }
 
@@ -194,7 +194,7 @@ func (p *Pool) Complete(ctx context.Context, req llm.CompletionRequest) (llm.Mes
 			decision = llmerrors.Decide(memberRules(m, p.rules), err)
 			if decision.Found && decision.Action == llmerrors.ActionRetry && attempt < retries && ctx.Err() == nil {
 				d := backoff(attempt)
-				log.Printf("[llmpool] 配置 %q(%s) %v 后同配置重试 (%d/%d): %s", m.Name, m.Model, d, attempt+1, retries, trimErr(err))
+				log.Printf("[llmpool] profile %q(%s) retrying same profile after %v (%d/%d): %s", m.Name, m.Model, d, attempt+1, retries, trimErr(err))
 				if sleepContext(ctx, d) {
 					return llm.Message{}, "", llm.Usage{}, ctx.Err()
 				}
@@ -219,19 +219,19 @@ func (p *Pool) Complete(ctx context.Context, req llm.CompletionRequest) (llm.Mes
 			hard = decision.Hard
 		}
 		if p.health.Trip(m.ID, trimErr(err), hard) {
-			log.Printf("[llmpool] 配置 %q(%s) 已熔断：%s", m.Name, m.Model, trimErr(err))
+			log.Printf("[llmpool] profile %q(%s) circuit-broken: %s", m.Name, m.Model, trimErr(err))
 		}
 		if i+1 < len(order) {
 			n := order[i+1]
-			log.Printf("[llmpool] LLM 故障转移：%q(%s) → %q(%s)，原因：%s",
+			log.Printf("[llmpool] LLM failover: %q(%s) → %q(%s), reason: %s",
 				m.Name, m.Model, n.Name, n.Model, trimErr(err))
 		}
 	}
 	if lastErr == nil {
 		lastErr = ErrExhausted
 	}
-	log.Printf("[llmpool] 轮询链已耗尽(%d 个配置全部失败)，最后错误：%s", len(order), trimErr(lastErr))
-	return llm.Message{}, "", llm.Usage{}, fmt.Errorf("%w：%v", ErrExhausted, lastErr)
+	log.Printf("[llmpool] pool exhausted (all %d profiles failed), last error: %s", len(order), trimErr(lastErr))
+	return llm.Message{}, "", llm.Usage{}, fmt.Errorf("%w: %v", ErrExhausted, lastErr)
 }
 
 // order picks the members to try, in order: skip those in a cooling-off window

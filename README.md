@@ -2,7 +2,9 @@
 
 <img src="logo.png" width="250" height="250">
 
-# ARTEX - God
+# ARTEX - God (English Edition)
+
+> **Notice**: This is an **English-translated edition** of [ARTEX-God](https://github.com/Xiao1an/ARTEX-God) (built on [ARTEX](https://github.com/Autumn-27/ARTEX)), with user-facing backend logs, prompts, tool schemas, error messages, and shell scripts translated to English. All core functionality and architecture remain faithful to the original project.
 
 **Enhanced** edition of the autonomous AI penetration testing system ARTEX (Go backend + Next.js frontend)
 
@@ -86,23 +88,97 @@ Sync assets directly from [ScopeSentry](https://github.com/Autumn-27/ScopeSentry
 
 ---
 
-## Installation
+## Quick Start (Build, Configure & Run)
+
+### Prerequisites
+
+- **Go** `>= 1.26`
+- **Node.js & npm** (for building the embedded Next.js frontend; optional if running backend-only or dev mode)
+- **PostgreSQL** `>= 14` (running and accessible, with a database created e.g. `artex`)
+- **LLM API Key** (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, or any OpenAI/Anthropic-compatible endpoint configured in the UI)
+
+---
+
+### Step 1: Configure Database (`config.json` or `ARTEX_PG_DSN`)
+
+Copy the example config and fill in your PostgreSQL credentials:
+
+```bash
+cp config.example.json config.json
+```
+
+Edit `config.json`:
+```json
+{
+  "database": {
+    "host": "127.0.0.1",
+    "port": 5432,
+    "user": "artex",
+    "password": "yourpass",
+    "dbname": "artex",
+    "sslmode": "disable"
+  }
+}
+```
+> Alternatively, skip `config.json` and export `ARTEX_PG_DSN="postgres://artex:yourpass@127.0.0.1:5432/artex?sslmode=disable"`.
+
+---
+
+### Step 2: Build the Binary
+
+**Option A — Single Binary with Embedded Frontend (Recommended for Production)**
+
+```bash
+# 1) Build static Next.js frontend
+cd web && npm ci && npm run build:static && cd ..
+# 2) Copy static export into Go embed directory
+rm -rf server/webui/dist && cp -r web/out server/webui/dist
+# 3) Build single binary with -tags embedui
+CGO_ENABLED=0 go build -tags embedui -trimpath -o artex ./cmd/artex
+```
+
+*(Or use `./build.sh` to automate frontend build + binary compilation into `dist/`, or `./install.sh` for an interactive guided setup.)*
+
+**Option B — Backend-Only Binary (for API-only or separate `./dev.sh` frontend)**
+
+```bash
+CGO_ENABLED=0 go build -o artex ./cmd/artex
+```
+
+---
+
+### Step 3: Start ARTEX
+
+```bash
+./start.sh
+```
+
+- **Web UI & API**: `http://localhost:8787` (first visit redirects to `/setup` to create the `ARTEX` admin password)
+- **Recording Proxy**: `127.0.0.1:8788` (used automatically by agents/tools; do **not** browse `:8788` directly — it is an HTTP proxy, not a web server)
+- **Background mode**: `nohup ./start.sh > artex.log 2>&1 &`
+- **Custom ports**: `./start.sh -addr :8787 -proxy 127.0.0.1:8788`
+
+> Always launch via `./start.sh` (`start.bat` on Windows) rather than `./artex` directly so exit-code restarts and one-click UI updates work properly.
+
+### Step 4: Configure LLM & Settings in the Web UI
+
+1. Open **`http://localhost:8787`** and complete `/setup` (set your admin password for username `ARTEX`).
+2. Go to **LLM Config** in the UI to add your provider/API key/model (or set `ANTHROPIC_API_KEY` / `OPENAI_API_KEY` in the environment before starting).
+3. Go to **System Settings** to adjust worker concurrency (default: `3`), global proxy, or remote MCP servers (`http` Streamable HTTP or `sse` legacy SSE).
+
+---
+
+## Installation (All Options)
 
 > Requires **PostgreSQL** and an **LLM** API key (`ANTHROPIC_API_KEY` or `OPENAI_API_KEY`, also configurable in the UI).
 
-### Option 1: One-Click Install Script (Recommended)
+### Option 1: Guided Install Script
 
 ```bash
-git clone https://github.com/Xiao1an/ARTEX-God.git
-cd ARTEX-God
 ./install.sh
 ```
 
-The script guides you through PostgreSQL setup → generates `config.json` → builds the single Go binary with embedded frontend → starts the server.
-
-Open **http://localhost:8787** (first visit redirects to `/setup` to create the admin password).
-
-Remote MCP servers support `http` (Streamable HTTP) or `sse` (legacy SSE) in System Settings. Legacy SSE servers typically establish an event stream at `GET /sse` and receive JSON-RPC messages on the returned `/message?sessionId=...` endpoint; set the URL to `/sse` and pass headers as `Authorization=Bearer <token>`.
+Guides you through PostgreSQL setup → generates `config.json` → builds the single Go binary with embedded frontend → starts `./artex`.
 
 ### Option 2: Prebuilt Binary (Releases)
 
@@ -113,22 +189,7 @@ cp config.example.json config.json   # fill in database settings
 ./start.sh                           # → http://localhost:8787
 ```
 
-> Always launch via `start.sh` / `start.bat` rather than running `./artex` directly. The wrapper script inspects exit codes to restart the process and powers [one-click UI updates](#option-1-one-click-ui-update-recommended).
-> Run in the background: `nohup ./start.sh >artex.log 2>&1 &`.
-
-### Option 3: Build Single Binary from Source
-
-```bash
-# 1) Static frontend export
-cd web && npm ci && npm run build:static && cd ..
-# 2) Copy into embed directory
-cp -r web/out server/webui/dist
-# 3) Build with -tags embedui to embed the frontend
-CGO_ENABLED=0 go build -tags embedui -o artex ./cmd/artex
-./start.sh
-```
-
-### Option 4: Cross-Platform Release Archives
+### Option 3: Cross-Platform Release Archives (`build.sh`)
 
 `build.sh` embeds the frontend, strips debug symbols, and packages zip archives. Release mode defaults to Linux amd64/arm64, macOS amd64/arm64, and Windows amd64:
 

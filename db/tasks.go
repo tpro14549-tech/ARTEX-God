@@ -222,7 +222,7 @@ func (d *DB) CreateTaskWithOptions(description, goal string, opts TaskCreateOpti
 	// is global and shared, not isolated per task). Being a fact (not a special 'begin' kind) lets every
 	// intent uniformly connect to a fact node, including the first ones.
 	originPayload, _ := json.Marshal(map[string]any{
-		"summary":     "任务起点：" + description + "；目标：" + goal,
+		"summary":     "Task starting point: " + description + "; Goal: " + goal,
 		"description": description,
 		"goal":        goal,
 	})
@@ -308,7 +308,7 @@ WITH requested(company_id, position) AS (
     FROM unnest($2::bigint[]) WITH ORDINALITY AS requested(company_id, position)
 ), inserted AS (
     INSERT INTO task_scope(task_id, kind, company_id, source, reason)
-    SELECT $1, 'company', companies.id, 'manual', '任务创建时关联企业'
+    SELECT $1, 'company', companies.id, 'manual', 'Linked company at task creation'
     FROM requested
     JOIN companies ON companies.id=requested.company_id
     ORDER BY requested.position
@@ -336,7 +336,7 @@ WHERE company_id=ANY($2::bigint[])`, taskID, companyIDs); err != nil {
 	}
 	if _, err := tx.Exec(`
 INSERT INTO task_asset_links(task_id, asset_id, source, source_summary)
-SELECT $1, asset.id, $3, '任务创建时关联企业：' || company.name
+SELECT $1, asset.id, $3, 'Linked company at task creation: ' || company.name
 FROM assets asset
 JOIN companies company ON company.id=asset.company_id
 WHERE asset.company_id=ANY($2::bigint[])
@@ -364,7 +364,7 @@ WITH requested(collection_id, position) AS (
     FROM unnest($2::bigint[]) WITH ORDINALITY AS requested(collection_id, position)
 ), inserted AS (
     INSERT INTO task_scope(task_id, kind, collection_id, source, reason)
-    SELECT $1, 'collection', c.id, 'manual', '任务创建时关联资产合集'
+    SELECT $1, 'collection', c.id, 'manual', 'Linked asset collection at task creation'
     FROM requested
     JOIN asset_collections c ON c.id=requested.collection_id
     ORDER BY requested.position
@@ -387,7 +387,7 @@ WHERE id IN (SELECT asset_id FROM asset_collection_members WHERE collection_id=A
 	// yields one row (ON CONFLICT must not affect the same row twice).
 	if _, err := tx.Exec(`
 INSERT INTO task_asset_links(task_id, asset_id, source, source_summary)
-SELECT DISTINCT ON (asset.id) $1, asset.id, $3, '任务创建时关联资产合集：' || c.name
+SELECT DISTINCT ON (asset.id) $1, asset.id, $3, 'Linked asset collection at task creation: ' || c.name
 FROM asset_collection_members m
 JOIN asset_collections c ON c.id=m.collection_id
 JOIN assets asset ON asset.id=m.asset_id
