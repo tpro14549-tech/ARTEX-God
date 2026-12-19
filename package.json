@@ -5,5 +5,8 @@
     "build": "bash ./build.sh",
     "dev": "bash ./dev.sh",
     "start": "bash ./start.sh"
+  },
+  "dependencies": {
+    "bcryptjs": "^3.0.3"
   }
 }
