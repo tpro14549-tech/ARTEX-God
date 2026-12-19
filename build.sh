@@ -112,12 +112,17 @@ else
 fi
 
 if [ "${ARTEX_SKIP_FRONTEND:-0}" = "1" ]; then
+  if [ ! -d server/webui/dist ] && [ -d web/out ]; then
+    info "Syncing existing web/out to server/webui/dist"
+    mkdir -p server/webui/dist
+    rsync -a --delete web/out/ server/webui/dist/
+  fi
   [ -d server/webui/dist ] || die "ARTEX_SKIP_FRONTEND=1 but server/webui/dist does not exist"
 else
   command -v npm >/dev/null 2>&1 || die "npm not found (Node.js/npm is required for static frontend build)"
   command -v rsync >/dev/null 2>&1 || die "rsync not found"
   info "Building frontend static assets"
-  if [ "${ARTEX_SKIP_NPM_CI:-0}" != "1" ]; then
+  if [ "${ARTEX_FORCE_NPM_CI:-0}" = "1" ] || { [ "${ARTEX_SKIP_NPM_CI:-0}" != "1" ] && [ ! -d web/node_modules ]; }; then
     (cd web && npm ci)
   fi
   (cd web && npm run build:static)
@@ -226,6 +231,15 @@ build_target() {
   compress_binary "$output" "$goos"
   if command -v file >/dev/null 2>&1; then file "$output"; fi
   if [ "$ARTEX_PACKAGE" = "1" ]; then package_binary "$output" "$goos" "$goarch"; fi
+  if [ "$ARTEX_RELEASE" != "1" ] && [ -z "${ARTEX_OUTPUT:-}" ]; then
+    host_os="$(GOSUMDB="$ARTEX_GOSUMDB" go env GOOS)"
+    host_arch="$(GOSUMDB="$ARTEX_GOSUMDB" go env GOARCH)"
+    if [ "$goos" = "$host_os" ] && [ "$goarch" = "$host_arch" ]; then
+      cp "$output" "./${binary_name}.tmp"
+      mv -f "./${binary_name}.tmp" "./${binary_name}"
+      ok "Updated ./${binary_name}"
+    fi
+  fi
   ok "Build complete: $output"
 }
 

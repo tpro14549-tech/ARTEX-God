@@ -114,20 +114,21 @@ Edit `config.json`:
 
 ---
 
-### Step 2: Build & Start (One Command)
+### Step 2: Build & Start
 
-Once `config.json` (or `ARTEX_PG_DSN`) is set, run **one command** from the repo root to build the single binary with the embedded frontend and start ARTEX:
+Once `config.json` (or `ARTEX_PG_DSN`) is set, run from the repo root:
 
 ```bash
-cd web && npm ci && npm run build:static && cd .. && rm -rf server/webui/dist && cp -r web/out server/webui/dist && CGO_ENABLED=0 go build -tags embedui -trimpath -o ./artex ./cmd/artex && ./start.sh
+npm run build   # builds frontend static assets + updates ./artex
+npm run start   # starts ./artex (with restart watchdog)
 ```
 
-> **Already built `server/webui/dist`?** Skip the `npm` step and run:
+> **Already built `server/webui/dist` (or `web/out`)?** Skip the frontend build and rebuild only `./artex`:
 > ```bash
-> CGO_ENABLED=0 go build -tags embedui -trimpath -o ./artex ./cmd/artex && ./start.sh
+> ARTEX_SKIP_FRONTEND=1 npm run build && npm run start
 > ```
 >
-> **Interactive guided setup:** `./install.sh` · **Background mode:** `nohup ./start.sh >artex.log 2>&1 &` · **Custom ports:** `./start.sh -addr :8787 -proxy 127.0.0.1:8788`
+> **Interactive guided setup:** `./install.sh` · **Background mode:** `nohup npm run start >artex.log 2>&1 &` · **Custom ports:** `./start.sh -addr :8787 -proxy 127.0.0.1:8788`
 
 ---
 
@@ -217,11 +218,13 @@ Retest history is currently viewable in finding details and sessions (not yet in
 ### Running Locally & Testing
 
 ```bash
-./dev.sh    # backend(:8787) + proxy(:8788) + next dev(:5173) → http://localhost:5173
+npm run dev     # backend(:8787) + proxy(:8788) + next dev(:5173) → http://localhost:5173
 ```
 
-- Backend: `go run ./cmd/artex` (omitting `-tags embedui` skips embedded frontend)
-- Frontend: `cd web && npm run dev` (proxies `/api` to backend with HMR)
+- Build single binary: `npm run build` (or `ARTEX_SKIP_FRONTEND=1 npm run build` to skip the frontend export)
+- Start built binary: `npm run start`
+- Backend only: `go run ./cmd/artex` (omitting `-tags embedui` skips embedded frontend)
+- Frontend only: `cd web && npm run dev` (proxies `/api` to backend with HMR)
 - Tests: `go test ./...`
 - Mock preview (no backend): `cd web && NEXT_PUBLIC_MOCK=1 npm run dev`
 

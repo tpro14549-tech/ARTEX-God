@@ -1,0 +1,9 @@
+{
+  "name": "artex",
+  "private": true,
+  "scripts": {
+    "build": "bash ./build.sh",
+    "dev": "bash ./dev.sh",
+    "start": "bash ./start.sh"
+  }
+}
